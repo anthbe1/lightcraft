@@ -8,6 +8,7 @@ pub(crate) fn draw_focus_point(ui: &egui::Ui, p: &egui::Painter, img: Rect, phot
     let frames = if focus.frames.is_empty() { std::slice::from_ref(&focus.rect) } else { focus.frames.as_slice() };
     let single = frames.len() == 1;
     let tokens = Tokens::get(ui.ctx());
+    let style = FocusStyle::of(focus.area.as_deref(), focus.mode.as_deref(), frames.len(), &tokens);
     let at = |x: f64, y: f64| pos2(img.left() + x as f32 * img.width(), img.top() + y as f32 * img.height());
     for (index, frame) in frames.iter().copied().enumerate() {
         let Some(r) = project(frame) else { continue };
@@ -19,7 +20,7 @@ pub(crate) fn draw_focus_point(ui: &egui::Ui, p: &egui::Painter, img: Rect, phot
         if !visible.is_positive() {
             continue;
         }
-        paint_focus_frame(p, b, single, &tokens);
+        paint_focus_frame(p, b, &style, &tokens);
         if single {
             register_geometry(ui.ctx(), key, b);
         } else {
@@ -47,18 +48,44 @@ pub(crate) fn draw_focus_point(ui: &egui::Ui, p: &egui::Painter, img: Rect, phot
     }
 }
 
-fn paint_focus_frame(p: &egui::Painter, b: Rect, single: bool, t: &Tokens) {
-    let arm = b.width().min(b.height()) * 0.3;
-    // Keep the legacy marker readable. Closely spaced frames keep their recorded dimensions.
-    let arm = if single { arm.max(5.0) } else { arm };
-    for (c, dx, dy) in [(b.left_top(), 1.0, 1.0), (b.right_top(), -1.0, 1.0), (b.left_bottom(), 1.0, -1.0), (b.right_bottom(), -1.0, -1.0)] {
-        let pts = vec![c + vec2(dx * arm, 0.0), c, c + vec2(0.0, dy * arm)];
-        p.add(egui::Shape::line(pts.clone(), Stroke::new(4.0, t.focus_frame_outline)));
-        p.add(egui::Shape::line(pts, Stroke::new(2.0, t.focus_frame)));
+/// How the marks show the way the camera focused: the AF area picks the shape (a single point is a cross; a
+/// wide or zone area is a square per frame) and the focus mode picks the colour (continuous AF is cyan,
+/// single AF green), so one glance tells single-point One-shot from Whole Area Servo. The Info row names both.
+struct FocusStyle {
+    point: bool,
+    colour: Color32,
+}
+
+impl FocusStyle {
+    fn of(area: Option<&str>, mode: Option<&str>, frames: usize, t: &Tokens) -> Self {
+        let area = area.unwrap_or_default().to_ascii_lowercase();
+        let point = if ["wide", "whole", "zone"].iter().any(|w| area.contains(w)) {
+            false
+        } else if ["spot", "1-point", "single", "center", "centre"].iter().any(|w| area.contains(w)) {
+            true
+        } else {
+            frames == 1
+        };
+        let mode = mode.unwrap_or_default().to_ascii_lowercase();
+        let continuous = mode.contains("servo") || mode == "af-c";
+        FocusStyle { point, colour: if continuous { t.focus_frame_continuous } else { t.focus_frame } }
     }
-    if single {
-        p.circle_filled(b.center(), 2.5, t.focus_frame_outline);
-        p.circle_filled(b.center(), 1.5, t.focus_frame);
+}
+
+fn paint_focus_frame(p: &egui::Painter, b: Rect, s: &FocusStyle, t: &Tokens) {
+    if s.point {
+        let c = b.center();
+        let arm = (b.width().min(b.height()) / 2.0).max(7.0);
+        for (from, to) in [(c - vec2(arm, 0.0), c + vec2(arm, 0.0)), (c - vec2(0.0, arm), c + vec2(0.0, arm))] {
+            p.add(egui::Shape::line(vec![from, to], Stroke::new(4.0, t.focus_frame_outline)));
+            p.add(egui::Shape::line(vec![from, to], Stroke::new(2.0, s.colour)));
+        }
+    } else {
+        // inset, so frames recorded side by side read as separate squares rather than a lattice
+        let b = b.shrink((b.width().min(b.height()) * 0.12).max(1.0));
+        let pts = vec![b.left_top(), b.right_top(), b.right_bottom(), b.left_bottom()];
+        p.add(egui::Shape::closed_line(pts.clone(), Stroke::new(3.0, t.focus_frame_outline)));
+        p.add(egui::Shape::closed_line(pts, Stroke::new(1.5, s.colour)));
     }
 }
 
@@ -433,6 +460,32 @@ mod filter_pill_tests {
         let (left, top) = (pill.left() - canvas.left(), pill.top() - canvas.top());
         assert!(top > 0.0, "inside the canvas: {pill:?}");
         assert_eq!(left, top, "left and top insets: {pill:?} in {canvas:?}");
+    }
+}
+
+#[cfg(test)]
+mod focus_style_tests {
+    use super::*;
+
+    /// The marks tell single-point One-shot from Whole Area Servo at a glance: shape from the AF area,
+    /// colour from the focus mode, and the frame count only when no area is named.
+    #[test]
+    fn the_area_picks_the_shape_and_the_mode_the_colour() {
+        let t = Tokens::default();
+        let s = |area, mode, frames| {
+            let s = FocusStyle::of(area, mode, frames, &t);
+            (s.point, s.colour == t.focus_frame_continuous)
+        };
+        assert_eq!(s(Some("1-point AF"), Some("One-shot AF"), 1), (true, false));
+        assert_eq!(s(Some("Whole Area AF"), Some("Servo AF"), 40), (false, true));
+        // a Whole Area shot that tracked one subject is still a square, not a point the photographer chose
+        assert_eq!(s(Some("Whole Area AF"), Some("Servo AF"), 1), (false, true));
+        assert_eq!(s(Some("Whole Area AF"), Some("One-shot AF"), 63), (false, false));
+        assert_eq!(s(Some("Flexible Zone AF 1"), Some("Servo AF"), 2), (false, true));
+        assert_eq!(s(Some("Flexible Spot"), Some("AF-C"), 1), (true, true));
+        assert_eq!(s(Some("Wide"), Some("AF-S"), 1), (false, false));
+        assert_eq!(s(None, Some("AI Focus AF"), 1), (true, false));
+        assert_eq!(s(None, None, 3), (false, false));
     }
 }
 

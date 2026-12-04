@@ -6,8 +6,13 @@ zooms to it, so checking whether the subject is sharp takes one key while cullin
 
 ## Using it
 
-- **View ▸ Loupe Overlay ▸ Focus Point** (⌥F; `view.focusPoint {on?}`) draws green corner brackets in Detail,
-  Compare and Survey. Each recorded in-focus frame follows Rotate, flips and the crop. The overlay falls back
+- **View ▸ Loupe Overlay ▸ Focus Point** (⌥F; `view.focusPoint {on?}`) marks where the camera focused in Detail,
+  Compare and Survey. The shape follows the AF area: a cross for a single point (Spot, 1-point, Flexible Spot,
+  Center), a square for each in-focus frame of a wide or zone area (Whole Area AF, Zone, Wide). The colour follows
+  the focus mode: cyan for continuous AF (Servo, AF-C), green for everything else (One-shot, AF-S, AI Focus, DMF,
+  or a mode the camera does not state). With no area named, one frame is a cross and several are squares. The Info
+  panel's Focus row names the mode and area in words, so the colour is never the only signal. Each recorded
+  in-focus frame follows Rotate, flips and the crop. The overlay falls back
   to a single box when the catalog has only that box. The app saves this setting and starts with it off.
 - **View ▸ Loupe Overlay ▸ Zoom to Focus Point** (`view.zoomToFocus {on?}`, on by default): Toggle Zoom (Z or Space) zooms in
   centred on the focus point instead of the last position. A click on the photo still zooms where you click, and a

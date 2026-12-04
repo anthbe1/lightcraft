@@ -81,8 +81,10 @@ pub struct Tokens {
     /// Cautionary notices (e.g. a raw shown from its embedded preview): a muted amber.
     pub caution: Color32,
     pub mask_overlay: Color32,
-    /// Focus marks use the same contrasting colours on photos in each theme.
+    /// Focus marks use the same contrasting colours on photos in each theme: green for single AF
+    /// (One-shot, AF-S), cyan for continuous AF (Servo, AF-C).
     pub focus_frame: Color32,
+    pub focus_frame_continuous: Color32,
     pub focus_frame_outline: Color32,
     // The Map view's marks. They are drawn on map tiles, which are pictures no theme changes, so every
     // theme starts from the same colours, picked to stand out on light streets, green parks and blue
@@ -195,6 +197,7 @@ impl Default for Tokens {
             caution: Color32::from_rgb(0xe3, 0xa8, 0x3c),
             mask_overlay: Color32::from_rgba_unmultiplied(0xe0, 0x20, 0x30, 110),
             focus_frame: Color32::from_rgb(90, 230, 110),
+            focus_frame_continuous: Color32::from_rgb(70, 215, 255),
             focus_frame_outline: Color32::from_black_alpha(170),
             map_pin: Color32::from_rgb(255, 115, 0),
             map_pin_selected: Color32::from_rgb(255, 204, 0),
