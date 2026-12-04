@@ -33,16 +33,17 @@ from a supported body have no point and haven't been looked at, LightCraft reads
 (`photo.readFocusPoints`) starts the same job by hand. Photo ▸ Reload from Disk still fills a missing point too, but it
 re-reads and hashes whole files and runs while you wait, so it is for a few photos, not a library.
 
-- **What is opened**: only photos whose stored camera is a supported body (`SONY ILCE-1`, `SONY ILCE-7SM3`), whose
-  file is an ARW or JPEG, that are in the library and have no point yet. Nothing else is opened.
-- **What is read**: the few kilobytes that hold the focus data, not the file
-  (`lightcraft_meta::focus::read_header`). It walks the file's structure as the decoder does — the TIFF header and
+- **What is opened**: photos in the library with no point yet, in a supported camera and format combination
+  (Sony ARW or JPEG, or Canon EOS R10 CR3).
+- **What is read**: the header ranges that hold the focus data (`lightcraft_meta::focus::read_header`). For
+  Sony this walks the TIFF header and
   IFD0 (Make, Model), the Exif IFD (the MakerNote entry), the maker note's IFD and the values of the focus tags; in a
   JPEG, the segments up to the Exif one — asking only for the ranges the bytes read so far point at, and decodes them
   with the same code as a whole-file read. On the α1 and the A7S III everything sits in the first 16 KB, so one 32 KB
   read per photo does it (instead of 50–120 MB). Rounds (12), bytes (2 MB) and the file size are bounded; a file that
   wants more is treated as having no point. On 109 real α1 / A7S III ARWs (83 with a point) the header read gave the
-  same point as the whole-file read for every file.
+  same point as the whole-file read for every file. The R10 reader supplies the first 64 KiB to the shared CR3
+  parser. It can extend that prefix to the 2 MiB header limit if a metadata box falls outside it.
 - **Pace**: one file at a time on one worker thread (the drive may be a spinning disk), in path order so neighbouring
   files are read together. Nothing new is read while you drag, type or scroll, and it rests briefly between files
   while you are around, so your own previews come first. Measured on a 5400 rpm USB drive, cold cache, 200 α1 / A7S III
@@ -63,10 +64,8 @@ re-reads and hashes whole files and runs while you wait, so it is for a few phot
 
 ## Cameras
 
-Sony first, on bodies whose files have been checked: **ILCE-1 (α1)** and **ILCE-7SM3 (A7S III)**
-(`lightcraft_meta::focus::SONY_MODELS`). Other Sony bodies store the same tags, but a body is added only after its
-files are checked, so an unchecked one shows nothing rather than a misleading box. Fujifilm, Canon, Nikon, OM System
-and Panasonic record similar data and are later steps.
+The Sony body list lives in `craft_metadata::focus::SONY_MODELS`. The evidence below covers the
+**ILCE-1 (α1)** and **ILCE-7SM3 (A7S III)**. LightCraft also reads native 3:2 CR3 files from the **Canon EOS R10**.
 
 ### Sony layout and evidence
 
@@ -106,12 +105,38 @@ Nothing is stored (so nothing is drawn and Z zooms as before) when:
 
 DMF (AF, then manual touch-up) keeps its point.
 
+### Canon EOS R10 layout and evidence
+
+The R10 overlay uses only the frames marked in focus. One frame gives its own box. Multiple frames give the
+smallest box that contains them. Zoom centres on that combined box, which can fall between individual frames.
+The overlay is absent in manual focus or when the camera records a selection without an in-focus frame.
+Other Canon bodies, R10 JPEGs and in-camera aspect crops are outside the verified scope.
+
+| Field | Layout used | Evidence |
+|---|---|---|
+| CR3 container | The shared CR3 parser reads `ftyp` with brand `crx ` and locates `CMT1` and `CMT3` inside the Canon metadata UUID in `moov`. Each CMT payload is a separate TIFF stream. | The container notes in `craft_metadata::cr3` at the pinned revision cite ISO/IEC 14496-12 and Laurent Clévy's CR3 notes. All 5,341 tested R10 headers have this box structure. |
+| `CMT1` | TIFF IFD0 supplies Make, Model and EXIF Orientation. The reader requires `Canon` and `Canon EOS R10`. Orientation turns the frame to match the upright photo. | IFD0 and ExifTool agreed across the corpus. The JPEGs confirmed placement in orientations 1, 6 and 8. |
+| `CMT3` tag `0x0026` | AFInfo2 stores a byte count, AF area mode, stored and valid slot counts, then the Canon image and AF grid dimensions. | [Canon MakerNotes and AFInfo2](https://exiftool.org/TagNames/Canon.html#AFInfo2). Each sample stores 2,736 SHORT words (5,472 bytes), 651 slots and a 6000 × 4000 grid. The valid slot count varies. |
+| AFInfo2 geometry and in-focus flags | Four arrays of the stored slot count hold widths, heights, signed X offsets and signed Y offsets. The in-focus mask follows the four arrays. The least significant bit of each word is first. Offsets start at the image centre. Positive Y goes up. | [Canon AFInfo2](https://exiftool.org/TagNames/Canon.html#AFInfo2) lists the field sequence. [Canon AFInfo](https://exiftool.org/TagNames/Canon.html#AFInfo) documents the EOS coordinate direction. Raw array words and masks agreed with ExifTool 13.55 across the corpus. The embedded JPEGs verified the direction on the R10. |
+| `CMT3` tag `0x0001` | CameraSettings word 7 gives focus mode. Modes 3 and 6 are manual. AFInfo2 area 0 also means manual. | [Canon CameraSettings](https://exiftool.org/TagNames/Canon.html#CameraSettings) and [AFInfo2](https://exiftool.org/TagNames/Canon.html#AFInfo2). All 98 manual files had area 0 and focus mode 3. |
+| `CMT3` tag `0x009a` | AspectInfo holds the aspect code and crop width, height, left and top. The reader requires the native 3:2 code, zero crop offsets, and matching crop, image and AF grid dimensions. | [Canon AspectInfo](https://exiftool.org/TagNames/Canon.html#AspectInfo), the pinned `craft-raw` CR3 crop notes, and the 6000 × 4000 uncropped records in the corpus. |
+
+LightCraft and ExifTool agreed on which of 5,341 files had an in-focus frame and on the resulting upright bounds.
+There were 5,128 boxes, including 2,480 that covered multiple frames. The 213 files without a box included
+98 manual-focus files and 115 autofocus files with a selection but no in-focus flag. The header scan read
+64 KiB per file. A separate check on 307 whole CR3 files gave the same result as each file's header scan.
+The synthetic regression tests generate their TIFF and CR3 test bytes in Rust. The test suite and this change
+include no photographs from the private verification corpus.
+
+The earlier Canon contribution by OneSlips documented related behaviour for other bodies in
+[LightCraft PR #3566](https://github.com/storytold/lightcraft/pull/3566).
+
 ## Code
 
-- `crates/meta/src/focus.rs`: the decoder (bounded; hostile values give no point, never a panic) and its tests,
-  including an opt-in test over real files (`LIGHTCRAFT_FOCUS_SAMPLES=<photo folder>`).
-- `crates/meta/src/focus_read.rs`: the header-only read; its tests check it against the whole-file read on intact,
-  truncated and corrupted files and count what it reads.
+- `crates/meta/src/focus.rs`: the decoder dispatch and header read. The Sony decoder and header walk live
+  in `craft-metadata`. The R10 reader uses the same shared CR3 and TIFF parsers in `crates/meta/src/focus/canon.rs`.
+- `crates/meta/tests/it/canon_focus.rs`: regression tests for the R10's in-focus frames, orientation, supported
+  crop, and bounded header read.
 - `crates/engine/src/focus_scan.rs`: the background job (`photo.readFocusPoints`, `focus.pump`) and
   `crates/engine/src/tests/focus_scan.rs`, with an opt-in comparison over real files
   (`LIGHTCRAFT_FOCUS_FILES=<a list of paths>`); `crates/ui-egui/src/focus_scan.rs` drives it from the frame loop.

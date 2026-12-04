@@ -158,7 +158,7 @@ pub struct Metadata {
     pub label: Option<String>,
     /// Face/pet/focus/barcode regions (`mwg-rs:Regions`), read from XMP only.
     pub regions: Vec<Region>,
-    /// Where the camera focused, from its maker notes ([`focus`]; Sony only for now), on the upright photo.
+    /// Where the camera focused, from its maker notes ([`focus`]), on the upright photo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub focus: Option<FocusPoint>,
 }
@@ -319,7 +319,7 @@ pub fn extract(bytes: &[u8]) -> Metadata {
     let e = embedded(bytes);
     let exif = e.exif.as_deref().map(read_exif).unwrap_or_default();
     let xmp = e.xmp.as_deref().and_then(|xmp| parse_xmp(xmp).ok());
-    extract_embedded(e, exif, xmp)
+    extract_embedded(bytes, e, exif, xmp)
 }
 
 /// Read metadata while reporting malformed PSD/PSB containers, embedded EXIF, or embedded XMP instead of treating
@@ -337,10 +337,13 @@ pub fn try_extract(bytes: &[u8]) -> Result<Metadata, ExtractError> {
         Some(xmp) => parse_xmp(xmp).ok(),
         None => None,
     };
-    Ok(extract_embedded(e, exif, xmp))
+    Ok(extract_embedded(bytes, e, exif, xmp))
 }
 
-fn extract_embedded(e: Embedded, mut m: Metadata, xmp: Option<XmpData>) -> Metadata {
+fn extract_embedded(bytes: &[u8], e: Embedded, mut m: Metadata, xmp: Option<XmpData>) -> Metadata {
+    if m.focus.is_none() && cr3::is_cr3(bytes) {
+        m.focus = focus::canon::extract(bytes);
+    }
     // the size the Exif states: a size only the XMP states may be the upright one, so it can't tell how the photo is stored
     let stored = m.width.zip(m.height);
     // and the orientation the Exif states: the photo is displayed by that alone, so an orientation only the XMP

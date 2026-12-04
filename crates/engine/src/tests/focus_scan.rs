@@ -68,6 +68,24 @@ fn the_header_read_reads_a_small_part_of_the_file() {
     assert!(read_focus(&dir.join("gone.ARW").to_string_lossy()).is_err());
 }
 
+#[test]
+fn r10_backfill_only_queues_cr3_files_from_that_body() {
+    let dir = temp_dir("r10-candidates");
+    let mut s = Session::new();
+    add(
+        &mut s,
+        vec![
+            photo(1, &dir.join("r10.CR3"), "Canon Canon EOS R10"),
+            photo(2, &dir.join("r10.jpg"), "Canon Canon EOS R10"),
+            photo(3, &dir.join("r100.cr3"), "Canon Canon EOS R100"),
+            photo(4, &dir.join("sony.cr3"), "SONY ILCE-1"),
+        ],
+    );
+    let status = s.execute("photo.readFocusPoints", &json!({"wait": true})).unwrap();
+    assert_eq!(status["queued"], 1);
+    assert_eq!(status["last"]["unavailable"], 1);
+}
+
 /// Fills the missing points; leaves other cameras, other formats and known points alone without opening them; records
 /// "looked, found nothing" (manual focus, garbage) but not a file it could not read; makes no undo step.
 #[test]

@@ -49,9 +49,6 @@ const PAUSE_POLL: Duration = Duration::from_millis(50);
 /// Results taken in per pump (the rest wait for the next frame).
 const MAX_DRAIN: usize = 5000;
 
-/// The file extensions read (Sony bodies also shoot HEIF, which carries no maker note this decoder reads).
-const EXTENSIONS: [&str; 3] = ["arw", "jpg", "jpeg"];
-
 /// How hard the worker may work, from what the user is doing (`focus.pump`'s `pace`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -183,12 +180,12 @@ fn follow_library(s: &mut Session) {
 /// with `ids`, those of them; without, every one not already looked at. In path order (neighbours on disk together).
 fn candidates(s: &Session, ids: Option<&[PhotoId]>) -> Vec<(PhotoId, String)> {
     let wanted = |ph: &lightcraft_catalog::Photo| -> Option<(PhotoId, String)> {
-        if !ph.in_library() || ph.meta.focus.is_some() || !lightcraft_meta::focus::camera_supported(&ph.meta.camera) {
+        if !ph.in_library() || ph.meta.focus.is_some() {
             return None;
         }
         let Source::File { path } = &ph.source else { return None };
         let ext = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
-        EXTENSIONS.contains(&ext.as_str()).then(|| (ph.id, path.clone()))
+        lightcraft_meta::focus::file_supported(&ph.meta.camera, &ext).then(|| (ph.id, path.clone()))
     };
     let mut out: Vec<(PhotoId, String)> = match ids {
         Some(ids) => ids.iter().filter_map(|id| s.catalog.photo(*id)).filter_map(|ph| wanted(ph)).collect(),

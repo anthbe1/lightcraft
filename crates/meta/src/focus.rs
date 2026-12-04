@@ -1,5 +1,24 @@
 use crate::{Orientation, Rect};
-pub use craft_metadata::focus::{HEADER_PREFIX, MAX_HEADER_BYTES, camera_supported, decoder_tag, synthetic_arw};
+pub use craft_metadata::focus::{HEADER_PREFIX, MAX_HEADER_BYTES, synthetic_arw};
+
+pub(crate) mod canon;
+
+pub fn camera_supported(camera: &str) -> bool {
+    canon::camera_supported(camera) || craft_metadata::focus::camera_supported(camera)
+}
+
+/// Whether an existing photo from this camera and file format should be scanned.
+pub fn file_supported(camera: &str, extension: &str) -> bool {
+    match extension {
+        "cr3" => canon::camera_supported(camera),
+        "arw" | "jpg" | "jpeg" => craft_metadata::focus::camera_supported(camera),
+        _ => false,
+    }
+}
+
+pub fn decoder_tag() -> String {
+    format!("{};canon-eos-r10-cr3-v1", craft_metadata::focus::decoder_tag())
+}
 
 pub struct HeaderRead {
     pub focus: Option<FocusPoint>,
@@ -7,8 +26,23 @@ pub struct HeaderRead {
 }
 
 pub fn read_header(len: u64, read_at: &mut dyn FnMut(u64, &mut [u8]) -> std::io::Result<()>) -> std::io::Result<HeaderRead> {
-    craft_metadata::focus::read_header(len, read_at)
-        .map(|r| HeaderRead { focus: r.focus.map(crate::convert::focus_from_craft), bytes_read: r.bytes_read })
+    let mut prefix = vec![0; len.min(HEADER_PREFIX) as usize];
+    if !prefix.is_empty() {
+        read_at(0, &mut prefix)?;
+    }
+    if crate::cr3::is_cr3(&prefix) {
+        return canon::read_header(len, prefix, read_at);
+    }
+    craft_metadata::focus::read_header(len, &mut |offset, buf| {
+        // The shared reader starts with the same prefix.
+        if offset == 0 && buf.len() == prefix.len() {
+            buf.copy_from_slice(&prefix);
+            Ok(())
+        } else {
+            read_at(offset, buf)
+        }
+    })
+    .map(|r| HeaderRead { focus: r.focus.map(crate::convert::focus_from_craft), bytes_read: r.bytes_read })
 }
 use serde::{Deserialize, Serialize};
 
