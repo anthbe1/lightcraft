@@ -22,7 +22,7 @@ pub(crate) mod face_detect;
 mod face_models;
 mod face_recognize;
 pub mod filters;
-mod focus;
+pub(crate) mod focus;
 pub mod geocode;
 pub mod keywords;
 pub mod lens_refresh;

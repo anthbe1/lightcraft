@@ -33,6 +33,7 @@ use lightcraft_meta::focus::HeaderRead;
 use serde_json::{Value, json};
 
 use crate::activity::{Cancel, TaskGuard};
+use crate::cmd::focus::fill_missing_focus;
 use crate::faces_index::Scanned;
 use crate::{Result, Session};
 
@@ -186,23 +187,6 @@ fn missing_focus_path(photo: &Photo) -> Option<&str> {
     let ext = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     let missing = photo.meta.focus.as_ref().is_none_or(|f| ext == "cr3" && f.frames.is_empty());
     (missing && lightcraft_meta::focus::file_supported(&photo.meta.camera, &ext)).then_some(path)
-}
-
-/// Keep a known box and its descriptive metadata. Only add frames that agree with that box.
-pub(crate) fn fill_missing_focus(current: &mut Option<FocusPoint>, read: &FocusPoint) -> bool {
-    if let Some(known) = current {
-        let a = known.rect;
-        let b = read.rect;
-        // An older catalog's JSON can round the stored coordinates.
-        let same_box = [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1].into_iter().all(|d| d.abs() <= f64::EPSILON);
-        if !known.frames.is_empty() || read.frames.is_empty() || !same_box {
-            return false;
-        }
-        known.frames.clone_from(&read.frames);
-    } else {
-        *current = Some(read.clone());
-    }
-    true
 }
 
 /// The supported photos missing focus data;

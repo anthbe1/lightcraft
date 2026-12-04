@@ -303,7 +303,7 @@ fn fill_missing_meta(id: lightcraft_catalog::PhotoId, ph: &lightcraft_catalog::P
     }
     m.gps = m.gps.or(src.gps);
     if let Some(focus) = &src.focus {
-        crate::focus_scan::fill_missing_focus(&mut m.focus, focus);
+        super::focus::fill_missing_focus(&mut m.focus, focus);
     }
     let mut ops = Vec::new();
     if m != before {

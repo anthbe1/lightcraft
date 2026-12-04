@@ -1,10 +1,28 @@
 //! Focus points for photos already in the library: `photo.readFocusPoints` (Photo ▸ Metadata ▸ Read Focus Points) and the
 //! per-frame `focus.pump` that keeps the background job going. The job itself is `crate::focus_scan`.
 
+use lightcraft_meta::FocusPoint;
 use serde_json::Value;
 
 use super::{CommandSpec, cmd};
 use crate::{Result, Session};
+
+/// Keep a known box and its descriptive metadata. Only add frames that agree with that box.
+pub(crate) fn fill_missing_focus(current: &mut Option<FocusPoint>, read: &FocusPoint) -> bool {
+    if let Some(known) = current {
+        let a = known.rect;
+        let b = read.rect;
+        // An older catalog's JSON can round the stored coordinates.
+        let same_box = [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1].into_iter().all(|d| d.abs() <= f64::EPSILON);
+        if !known.frames.is_empty() || read.frames.is_empty() || !same_box {
+            return false;
+        }
+        known.frames.clone_from(&read.frames);
+    } else {
+        *current = Some(read.clone());
+    }
+    true
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn read_points(s: &mut Session, p: &Value) -> Result<Value> {
