@@ -80,7 +80,7 @@ fn read((identity, maker): (&[u8], &[u8])) -> Option<FocusPoint> {
     let (geometry, masks) = data.split_at_checked(4 * n)?;
     let in_focus = masks.get(..n.div_ceil(16))?;
     let (w, h) = (f64::from(*w), f64::from(*h));
-    let rect = (0..usize::from(*valid))
+    let mut frames: Vec<_> = (0..usize::from(*valid))
         .filter(|i| in_focus[i / 16] & (1 << (i % 16)) != 0)
         .filter_map(|i| {
             let bw = f64::from(geometry[i]);
@@ -90,9 +90,14 @@ fn read((identity, maker): (&[u8], &[u8])) -> Option<FocusPoint> {
             (bw > 0.0 && bh > 0.0 && bw <= w && bh <= h && (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y))
                 .then(|| Rect::from_center(Point { x, y }, bw / w, bh / h))
         })
-        .reduce(|a, b| a.union(&b))?;
+        .collect();
+    let rect = frames.iter().copied().reduce(|a, b| a.union(&b))?;
+    for frame in &mut frames {
+        *frame = orientation.map_norm_rect(*frame);
+    }
     FocusPoint {
         rect: orientation.map_norm_rect(rect),
+        frames,
         mode: match mode {
             Some(0 | 256) => Some("One-shot AF"),
             Some(1 | 257) => Some("Servo AF"),

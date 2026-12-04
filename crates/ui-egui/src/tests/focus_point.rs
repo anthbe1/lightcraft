@@ -19,6 +19,7 @@ const SETTLE: Duration = Duration::from_secs(120);
 fn focus(x0: f64, y0: f64, x1: f64, y1: f64) -> FocusPoint {
     FocusPoint {
         rect: lightcraft_geom::Rect { x0, y0, x1, y1 },
+        frames: Vec::new(),
         mode: Some("AF-C".into()),
         area: Some("Wide".into()),
         tracking: Some("Animal Eye Tracking".into()),
@@ -79,6 +80,39 @@ fn the_overlay_draws_on_the_focus_point_and_follows_rotation() {
     // and the command turns it off again
     assert_eq!(run(&mut h, "view.focusPoint", json!({"on": false}))["on"], false);
     assert!(widget(&h, "canvas:focusPoint").is_none());
+}
+
+#[test]
+fn the_overlay_exposes_separate_frames_and_keeps_the_one_left_by_a_crop() {
+    use egui::accesskit::{Live, Role};
+
+    let mut f = focus(0.17, 0.25, 0.81, 0.51);
+    f.frames = vec![lightcraft_geom::Rect::new(0.17, 0.25, 0.23, 0.31), lightcraft_geom::Rect::new(0.75, 0.45, 0.81, 0.51)];
+    let (mut h, _) = detail_with_focus(Some(f));
+    h.view.ctx.enable_accesskit();
+    let r = h.request("ui.key", json!({"key": "f", "alt": true}), T);
+    assert_eq!(r["ok"], true, "{r}");
+    h.settle(SETTLE);
+    assert!(widget(&h, "canvas:focusPoint").is_none());
+    let left = widget(&h, "canvas:focusPoint:0").expect("left frame");
+    let right = widget(&h, "canvas:focusPoint:1").expect("right frame");
+    assert!(left.right() < right.left());
+    let tree = h.view.accesskit.as_ref().expect("AccessKit update");
+    for (label, rect) in [("Focus point 1", left), ("Focus point 2", right)] {
+        let (id, node) = tree.nodes.iter().find(|(_, n)| n.label() == Some(label)).expect(label);
+        assert_eq!(node.role(), Role::Image);
+        assert!(node.is_read_only());
+        assert_ne!(tree.focus, *id);
+        let bounds = node.bounds().expect("the frame's visible bounds");
+        assert!(bounds.x0 < f64::from(rect.center().x) && bounds.x1 > f64::from(rect.center().x));
+    }
+    let status = tree.nodes.iter().find(|(_, n)| n.role() == Role::Status && n.label() == Some("Focus Point")).expect("overlay status");
+    assert_eq!((status.1.live(), status.1.value()), (Some(Live::Polite), Some("On")));
+
+    // This crop removes the aggregate centre as well as the left frame.
+    run(&mut h, "crop.set", json!({"rect": [0.65, 0.0, 1.0, 1.0]}));
+    assert!(widget(&h, "canvas:focusPoint:0").is_none());
+    assert!(widget(&h, "canvas:focusPoint:1").is_some());
 }
 
 #[test]
@@ -146,13 +180,16 @@ fn focus_box_follows_the_crop_and_drops_a_point_cropped_away() {
 
 #[test]
 fn compare_and_survey_draw_each_photos_focus_point() {
-    let (mut h, id) = detail_with_focus(Some(focus(0.20, 0.30, 0.26, 0.36)));
+    let mut f = focus(0.20, 0.30, 0.36, 0.36);
+    f.frames = vec![lightcraft_geom::Rect::new(0.20, 0.30, 0.26, 0.36), lightcraft_geom::Rect::new(0.30, 0.30, 0.36, 0.36)];
+    let (mut h, id) = detail_with_focus(Some(f));
     let other = h.app.session.visible_cloned().get(1).copied().expect("a second photo");
     run(&mut h, "view.focusPoint", json!({"on": true}));
     run(&mut h, "library.select", json!({"ids": [id.0, other.0], "active": id.0}));
     for view in ["view.compare", "view.survey"] {
         run(&mut h, view, json!({}));
-        assert!(widget(&h, &format!("compare:focusPoint:{}", id.0)).is_some(), "{view}: no focus box");
+        assert!(widget(&h, &format!("compare:focusPoint:{}:0", id.0)).is_some(), "{view}: no first focus frame");
+        assert!(widget(&h, &format!("compare:focusPoint:{}:1", id.0)).is_some(), "{view}: no second focus frame");
         assert!(widget(&h, &format!("compare:focusPoint:{}", other.0)).is_none(), "{view}: a box on a photo without one");
     }
 }

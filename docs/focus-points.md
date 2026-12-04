@@ -6,9 +6,9 @@ zooms to it, so checking whether the subject is sharp takes one key while cullin
 
 ## Using it
 
-- **View ▸ Loupe Overlay ▸ Focus Point** (⌥F; `view.focusPoint {on?}`) draws the camera's AF frame as green corner brackets in
-  Detail, Compare and Survey. It follows Rotate, flips and the crop; a point cropped away is not drawn. Off by
-  default; the choice is saved with the app's settings.
+- **View ▸ Loupe Overlay ▸ Focus Point** (⌥F; `view.focusPoint {on?}`) draws green corner brackets in Detail,
+  Compare and Survey. Each recorded in-focus frame follows Rotate, flips and the crop. The overlay falls back
+  to a single box when the catalog has only that box. The app saves this setting and starts with it off.
 - **View ▸ Loupe Overlay ▸ Zoom to Focus Point** (`view.zoomToFocus {on?}`, on by default): Toggle Zoom (Z or Space) zooms in
   centred on the focus point instead of the last position. A click on the photo still zooms where you click, and a
   photo without a focus point zooms as before. On by default because it changes nothing for photos without a point,
@@ -17,7 +17,8 @@ zooms to it, so checking whether the subject is sharp takes one key while cullin
 - **Info panel**: a *Focus* row says how the camera focused, e.g. `AF-C · Wide · Animal Eye Tracking` (focus mode,
   the AF area set on the camera, and what it tracked when the camera says).
 - **Agents**: `photo.inspect` (and the MCP `lightcraft://photo/active` resource) returns it as `meta.focus`:
-  `{rect: {x0, y0, x1, y1}, mode?, area?, tracking?}`, the box normalized to the upright (EXIF-oriented) photo, y down.
+  `{rect: {x0, y0, x1, y1}, frames?, mode?, area?, tracking?}`. The enclosing `rect` and the optional array of
+  individual `frames` both use the upright (EXIF-oriented) photo's normalized coordinates, with y down.
   Photos without one have no `focus` key. `view.zoomToggle` replies `{focus: [x, y]}` (the pan it centred on) when it
   zoomed to one.
 
@@ -27,14 +28,14 @@ unchanged (no catalog format change).
 
 ## Photos imported earlier
 
-A library imported before focus points were read gets them by itself: when a library opens and some of its photos
-from a supported body have no point and haven't been looked at, LightCraft reads them in the background, with a
+A library imported before focus points or individual R10 frames were read gets them by itself. When a library opens,
+LightCraft reads the eligible photos in the background, with a
 **Reading focus points** row in the activity stack (n of N; ✕ stops it). **Photo ▸ Metadata ▸ Read Focus Points**
-(`photo.readFocusPoints`) starts the same job by hand. Photo ▸ Reload from Disk still fills a missing point too, but it
+(`photo.readFocusPoints`) starts the same job by hand. Photo ▸ Reload from Disk also fills missing focus data, but it
 re-reads and hashes whole files and runs while you wait, so it is for a few photos, not a library.
 
-- **What is opened**: photos in the library with no point yet, in a supported camera and format combination
-  (Sony ARW or JPEG, or Canon EOS R10 CR3).
+- **What is opened**: photos in the library with no point yet (supported Sony ARW or JPEG, or Canon EOS R10 CR3),
+  and R10 CR3 photos with a stored enclosing box and no individual frames.
 - **What is read**: the header ranges that hold the focus data (`lightcraft_meta::focus::read_header`). For
   Sony this walks the TIFF header and
   IFD0 (Make, Model), the Exif IFD (the MakerNote entry), the maker note's IFD and the values of the focus tags; in a
@@ -50,11 +51,11 @@ re-reads and hashes whole files and runs while you wait, so it is for a few phot
   ARWs: 1.9 s (about 100 photos a second, 32 KB each), so a library of 58,796 raws takes about ten minutes at full
   pace instead of re-reading 2.25 TB.
 - **Saving**: what was read is committed every 200 photos (or every 3 seconds) as LightCraft's own bookkeeping: no
-  undo step, no sidecar written, and only `meta.focus` changes, on a photo that still has none and still points at the
-  file that was read (a photo deleted, moved or relinked meanwhile is left for another run). Photos that turned out to
+  undo step, no sidecar written, and only `meta.focus` changes, on a photo that still points at the file that was read.
+  A stored box can gain frames when the read gives the same enclosing box. Photos that turned out to
   have no point (manual focus, a centre-only Wide report) are listed in `focus-scanned.bin` beside the library, so they
-  are not read again at every launch. The list is headed by the decoder's tag (the bodies it knows): when a body is
-  added, the list starts afresh and those photos are looked at again. A file that can't be read (an offline drive, a
+  are not read again at every launch. The list is headed by the decoder's tag. When the tag changes, the list starts
+  afresh and those photos are looked at again. A file that can't be read (an offline drive, a
   file gone or replaced during the read) is not listed, and is tried again the next time the library opens.
 - **Resuming**: quitting mid-run keeps what was committed; the next launch reads the rest.
 - **Agents**: `photo.readFocusPoints {ids?, wait?}` — without `ids`, every photo not looked at yet; with `ids`, those
@@ -107,7 +108,7 @@ DMF (AF, then manual touch-up) keeps its point.
 
 ### Canon EOS R10 layout and evidence
 
-The R10 overlay uses only the frames marked in focus. One frame gives its own box. Multiple frames give the
+The R10 overlay draws each frame that the camera marks in focus. The catalog also retains the
 smallest box that contains them. Zoom centres on that combined box, which can fall between individual frames.
 The overlay is absent in manual focus or when the camera records a selection without an in-focus frame.
 Other Canon bodies, R10 JPEGs and in-camera aspect crops are outside the verified scope.

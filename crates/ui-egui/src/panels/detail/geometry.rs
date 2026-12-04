@@ -258,13 +258,22 @@ pub(crate) fn output_px(frame: &Frame) -> [usize; 2] {
 /// The camera's focus point of `photo` in the displayed frame (its crop, rotation and flips), as the
 /// normalized box over the drawn image: `None` when the photo has none or it is cropped away.
 pub(crate) fn focus_box(photo: &lightcraft_catalog::Photo) -> Option<lightcraft_geom::Rect> {
-    let f = photo.meta.focus.as_ref()?;
+    let rect = photo.meta.focus.as_ref()?.rect;
+    focus_projection(photo)?(rect)
+}
+
+/// Build the shared crop and rotation mapping once for every focus frame on this photo.
+pub(super) fn focus_projection(photo: &lightcraft_catalog::Photo) -> Option<impl Fn(lightcraft_geom::Rect) -> Option<lightcraft_geom::Rect>> {
     let d = &photo.develop;
     let frame = Frame::with_lens(photo.width.max(1) as usize, photo.height.max(1) as usize, d, true, photo.embedded_lens.as_deref());
     let [w, h] = output_px(&frame);
     let to_out = frame.out_to_norm(w, h).inverse()?;
-    // stored on the upright photo: the user's Rotate / Flip on top, then the crop
-    let r = d.orientation.map_norm_rect(f.rect);
+    let orientation = d.orientation;
+    // Stored on the upright photo: apply the user's Rotate / Flip, then the crop.
+    Some(move |rect| project_focus_box(orientation.map_norm_rect(rect), to_out, w, h))
+}
+
+fn project_focus_box(r: lightcraft_geom::Rect, to_out: Affine, w: usize, h: usize) -> Option<lightcraft_geom::Rect> {
     let corners = [Point::new(r.x0, r.y0), Point::new(r.x1, r.y0), Point::new(r.x0, r.y1), Point::new(r.x1, r.y1)].map(|c| {
         let q = to_out.apply(c);
         (q.x / w as f64, q.y / h as f64)

@@ -72,6 +72,11 @@ fn the_header_read_reads_a_small_part_of_the_file() {
 fn r10_backfill_only_queues_cr3_files_from_that_body() {
     let dir = temp_dir("r10-candidates");
     let mut s = Session::new();
+    let rect = lightcraft_geom::Rect::new(0.1, 0.1, 0.2, 0.2);
+    let mut old = photo(5, &dir.join("old.cr3"), "Canon EOS R10");
+    old.meta.focus = Some(lightcraft_meta::FocusPoint { rect, frames: Vec::new(), mode: None, area: None, tracking: None });
+    let mut current = photo(6, &dir.join("new.cr3"), "Canon EOS R10");
+    current.meta.focus = old.meta.focus.clone().map(|f| lightcraft_meta::FocusPoint { frames: vec![rect], ..f });
     add(
         &mut s,
         vec![
@@ -79,11 +84,14 @@ fn r10_backfill_only_queues_cr3_files_from_that_body() {
             photo(2, &dir.join("r10.jpg"), "Canon Canon EOS R10"),
             photo(3, &dir.join("r100.cr3"), "Canon Canon EOS R100"),
             photo(4, &dir.join("sony.cr3"), "SONY ILCE-1"),
+            old.clone(),
+            current,
         ],
     );
     let status = s.execute("photo.readFocusPoints", &json!({"wait": true})).unwrap();
-    assert_eq!(status["queued"], 1);
-    assert_eq!(status["last"]["unavailable"], 1);
+    assert_eq!(status["queued"], 2, "scan a missing box and a box without frames");
+    assert_eq!(status["last"]["unavailable"], 2);
+    assert_eq!(focus(&s, 5), old.meta.focus, "an offline source keeps its box");
 }
 
 /// Fills the missing points; leaves other cameras, other formats and known points alone without opening them; records
@@ -101,6 +109,7 @@ fn fills_missing_points_and_remembers_photos_without_one() {
     std::fs::write(&heif, sony_arw(3, 1000)).unwrap();
     let known = lightcraft_meta::FocusPoint {
         rect: lightcraft_geom::Rect { x0: 0.1, y0: 0.1, x1: 0.2, y1: 0.2 },
+        frames: Vec::new(),
         mode: Some("AF-S".into()),
         area: None,
         tracking: None,
@@ -254,8 +263,13 @@ fn changes_under_a_running_job_are_respected() {
     assert_eq!(s.execute("focus.pump", &json!({"pace": "pause"})).unwrap()["running"]["total"], 6);
     // meanwhile: photo 1 removed, photo 2 relinked elsewhere, photo 3 given a point by the user's Reload, photo 4's file
     // replaced by garbage, photo 5's deleted
-    let mine =
-        lightcraft_meta::FocusPoint { rect: lightcraft_geom::Rect { x0: 0.5, y0: 0.5, x1: 0.6, y1: 0.6 }, mode: None, area: None, tracking: None };
+    let mine = lightcraft_meta::FocusPoint {
+        rect: lightcraft_geom::Rect { x0: 0.5, y0: 0.5, x1: 0.6, y1: 0.6 },
+        frames: Vec::new(),
+        mode: None,
+        area: None,
+        tracking: None,
+    };
     s.execute_fn("test.change", |s| {
         s.apply_system(Op::RemovePhoto { id: PhotoId(1) })?;
         let moved = dir.join("moved.ARW");

@@ -35,6 +35,7 @@ pub fn load(s: &mut Session) {
         if sc.name == "Cosmos bloom" {
             p.meta.focus = Some(lightcraft_meta::FocusPoint {
                 rect: lightcraft_geom::Rect { x0: 0.42, y0: 0.433, x1: 0.50, y1: 0.487 },
+                frames: Vec::new(),
                 mode: Some("AF-S".into()),
                 area: Some("Flexible Spot".into()),
                 tracking: None,

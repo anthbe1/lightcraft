@@ -438,7 +438,7 @@ fn ui_commands_2(app: &mut LightcraftApp, ctx: &egui::Context, id: &str, p: &Val
         }
         "view.compare" => crate::panels::compare::enter_compare(app),
         "view.focusPoint" => {
-            // {on?}; no params toggles. The camera's focus point (Sony, from the file) over the photo.
+            // {on?}; no params toggles. Draw the camera's focus frames over the photo.
             app.ui.settings.focus_point = p.get("on").and_then(Value::as_bool).unwrap_or(!app.ui.settings.focus_point);
             Ok(json!({"on": app.ui.settings.focus_point}))
         }

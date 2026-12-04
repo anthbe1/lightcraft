@@ -8,7 +8,8 @@
 //!
 //! - **Commits** go in batches of [`COMMIT_EVERY`] photos (or every [`COMMIT_AFTER`]), as LightCraft's own bookkeeping
 //!   ([`Session::apply_system`]): no undo step, no sidecar write (the focus point is never written to XMP). Only
-//!   `meta.focus` changes, and only on a photo that still has none, still in the library at the same path.
+//!   `meta.focus` changes, and only on a photo still in the library at the same path. A known focus box can gain
+//!   individual frames from the same camera report.
 //! - **"Looked, found nothing"** (manual focus, a centre-only Multi report) is kept beside the library in
 //!   `focus-scanned.bin` (photo ids, appended to, headed by the decoder's tag): it is cheap to append, never touches the
 //!   catalog, and a decoder that learns more bodies has another tag, so its record starts afresh and those photos are
@@ -26,7 +27,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use lightcraft_catalog::{Op, PhotoId, Source};
+use lightcraft_catalog::{Op, Photo, PhotoId, Source};
 use lightcraft_meta::FocusPoint;
 use lightcraft_meta::focus::HeaderRead;
 use serde_json::{Value, json};
@@ -176,17 +177,38 @@ fn follow_library(s: &mut Session) {
     s.focus_scan.library = Some(Arc::clone(&s.library_identity));
 }
 
-/// The photos to read: in the library, no focus point yet, from a body whose focus data is decoded, a raw or JPEG file;
+/// A supported file that still needs focus data, including R10 imports with only an enclosing box.
+fn missing_focus_path(photo: &Photo) -> Option<&str> {
+    if !photo.in_library() {
+        return None;
+    }
+    let Source::File { path } = &photo.source else { return None };
+    let ext = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
+    let missing = photo.meta.focus.as_ref().is_none_or(|f| ext == "cr3" && f.frames.is_empty());
+    (missing && lightcraft_meta::focus::file_supported(&photo.meta.camera, &ext)).then_some(path)
+}
+
+/// Keep a known box and its descriptive metadata. Only add frames that agree with that box.
+pub(crate) fn fill_missing_focus(current: &mut Option<FocusPoint>, read: &FocusPoint) -> bool {
+    if let Some(known) = current {
+        let a = known.rect;
+        let b = read.rect;
+        // An older catalog's JSON can round the stored coordinates.
+        let same_box = [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1].into_iter().all(|d| d.abs() <= f64::EPSILON);
+        if !known.frames.is_empty() || read.frames.is_empty() || !same_box {
+            return false;
+        }
+        known.frames.clone_from(&read.frames);
+    } else {
+        *current = Some(read.clone());
+    }
+    true
+}
+
+/// The supported photos missing focus data;
 /// with `ids`, those of them; without, every one not already looked at. In path order (neighbours on disk together).
 fn candidates(s: &Session, ids: Option<&[PhotoId]>) -> Vec<(PhotoId, String)> {
-    let wanted = |ph: &lightcraft_catalog::Photo| -> Option<(PhotoId, String)> {
-        if !ph.in_library() || ph.meta.focus.is_some() {
-            return None;
-        }
-        let Source::File { path } = &ph.source else { return None };
-        let ext = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
-        lightcraft_meta::focus::file_supported(&ph.meta.camera, &ext).then(|| (ph.id, path.clone()))
-    };
+    let wanted = |ph: &Photo| missing_focus_path(ph).map(|path| (ph.id, path.to_owned()));
     let mut out: Vec<(PhotoId, String)> = match ids {
         Some(ids) => ids.iter().filter_map(|id| s.catalog.photo(*id)).filter_map(|ph| wanted(ph)).collect(),
         None => s.catalog.photos().filter(|ph| !s.focus_scan.record.contains(ph.id.0)).filter_map(|ph| wanted(ph)).collect(),
@@ -267,16 +289,16 @@ fn commit(s: &mut Session) {
     let mut none = Vec::new();
     for (id, focus) in pending {
         let Some(ph) = s.catalog.photo(id) else { continue };
-        let same_file = matches!((&ph.source, job.paths.get(&id)), (Source::File { path }, Some(read)) if path == read);
-        // deleted, moved, relinked or given a point meanwhile: leave it
-        if !same_file || !ph.in_library() || ph.meta.focus.is_some() {
+        let Some(path) = missing_focus_path(ph) else { continue };
+        if job.paths.get(&id).is_none_or(|read| path != read) {
             continue;
         }
         match focus {
             Some(f) => {
                 let mut meta = ph.meta.clone();
-                meta.focus = Some(f);
-                ops.push(Op::SetMeta { id, meta: Box::new(meta) });
+                if fill_missing_focus(&mut meta.focus, &f) {
+                    ops.push(Op::SetMeta { id, meta: Box::new(meta) });
+                }
             }
             None => none.push(id.0),
         }

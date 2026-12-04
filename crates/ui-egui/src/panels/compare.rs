@@ -331,7 +331,7 @@ fn photo_tile(
         p.rect_filled(display, 0.0, Color32::from_black_alpha(110));
     }
     if app.ui.settings.focus_point {
-        super::detail::draw_focus_point(&p, display, &photo, &format!("compare:focusPoint:{}", id.0));
+        super::detail::draw_focus_point(ui, &p.with_clip_rect(img_area.intersect(display)), display, &photo, &format!("compare:focusPoint:{}", id.0));
     }
     let active = app.session.selection.active == Some(id);
     if active {

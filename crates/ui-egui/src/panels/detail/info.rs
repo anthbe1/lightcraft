@@ -1,25 +1,65 @@
-use super::geometry::focus_box;
+use super::geometry::focus_projection;
 use super::{Color32, LightcraftApp, PhotoId, Pos2, Rect, Stroke, Tokens, json, pos2, register, register_geometry, vec2};
 
-/// Draw the camera's focus box over a photo drawn in `img` (View ▸ Loupe Overlay ▸ Focus Point): green corner
-/// brackets with a dark keyline, the way cameras show their AF frame, never smaller than 14 pt.
-/// `key` names it for tests and the control channel (`canvas:focusPoint`, `compare:focusPoint:<id>`).
-pub(crate) fn draw_focus_point(p: &egui::Painter, img: Rect, photo: &lightcraft_catalog::Photo, key: &str) {
-    let Some(r) = focus_box(photo) else { return };
+/// Draw each recorded focus frame, or the single box a decoder or older catalog supplies.
+pub(crate) fn draw_focus_point(ui: &egui::Ui, p: &egui::Painter, img: Rect, photo: &lightcraft_catalog::Photo, key: &str) {
+    let Some(focus) = &photo.meta.focus else { return };
+    let Some(project) = focus_projection(photo) else { return };
+    let frames = if focus.frames.is_empty() { std::slice::from_ref(&focus.rect) } else { focus.frames.as_slice() };
+    let single = frames.len() == 1;
+    let tokens = Tokens::get(ui.ctx());
     let at = |x: f64, y: f64| pos2(img.left() + x as f32 * img.width(), img.top() + y as f32 * img.height());
-    let b = Rect::from_two_pos(at(r.x0, r.y0), at(r.x1, r.y1));
-    let b = Rect::from_center_size(b.center(), b.size().max(vec2(14.0, 14.0)));
-    let arm = (b.width().min(b.height()) * 0.3).max(5.0);
-    let green = Color32::from_rgb(90, 230, 110);
+    for (index, frame) in frames.iter().copied().enumerate() {
+        let Some(r) = project(frame) else { continue };
+        let mut b = Rect::from_two_pos(at(r.x0, r.y0), at(r.x1, r.y1));
+        if single {
+            b = Rect::from_center_size(b.center(), b.size().max(vec2(14.0, 14.0)));
+        }
+        let visible = b.intersect(p.clip_rect());
+        if !visible.is_positive() {
+            continue;
+        }
+        paint_focus_frame(p, b, single, &tokens);
+        if single {
+            register_geometry(ui.ctx(), key, b);
+        } else {
+            register_geometry(ui.ctx(), format!("{key}:{index}"), b);
+        }
+        let id = ui.make_persistent_id((key, photo.id, index));
+        let registered = ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(egui::accesskit::Role::Image);
+            node.set_label(if single {
+                crate::i18n::tr("Focus point").to_owned()
+            } else {
+                crate::i18n::tr_format!("Focus point {number}", number = index + 1)
+            });
+            node.set_read_only();
+            node.set_bounds(egui::accesskit::Rect {
+                x0: f64::from(visible.min.x),
+                y0: f64::from(visible.min.y),
+                x1: f64::from(visible.max.x),
+                y1: f64::from(visible.max.y),
+            });
+        });
+        if registered.is_some() {
+            ui.ctx().register_accesskit_parent(id, ui.unique_id());
+        }
+    }
+}
+
+fn paint_focus_frame(p: &egui::Painter, b: Rect, single: bool, t: &Tokens) {
+    let arm = b.width().min(b.height()) * 0.3;
+    // Keep the legacy marker readable. Closely spaced frames keep their recorded dimensions.
+    let arm = if single { arm.max(5.0) } else { arm };
     for (c, dx, dy) in [(b.left_top(), 1.0, 1.0), (b.right_top(), -1.0, 1.0), (b.left_bottom(), 1.0, -1.0), (b.right_bottom(), -1.0, -1.0)] {
         let pts = vec![c + vec2(dx * arm, 0.0), c, c + vec2(0.0, dy * arm)];
-        p.add(egui::Shape::line(pts.clone(), Stroke::new(4.0, Color32::from_black_alpha(170))));
-        p.add(egui::Shape::line(pts, Stroke::new(2.0, green)));
+        p.add(egui::Shape::line(pts.clone(), Stroke::new(4.0, t.focus_frame_outline)));
+        p.add(egui::Shape::line(pts, Stroke::new(2.0, t.focus_frame)));
     }
-    let c = b.center();
-    p.circle_filled(c, 2.5, Color32::from_black_alpha(170));
-    p.circle_filled(c, 1.5, green);
-    register_geometry(p.ctx(), key, b);
+    if single {
+        p.circle_filled(b.center(), 2.5, t.focus_frame_outline);
+        p.circle_filled(b.center(), 1.5, t.focus_frame);
+    }
 }
 
 /// View Options' Show Briefly When Photo Changes: note when the loupe changes to photo `id`, and

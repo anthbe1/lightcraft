@@ -571,13 +571,18 @@ fn focus_point_is_not_serialized_when_unknown_and_round_trips() {
     let mut with = m.clone();
     with.focus = Some(lightcraft_meta::FocusPoint {
         rect: lightcraft_meta::Rect { x0: 0.36, y0: 0.33, x1: 0.38, y1: 0.36 },
+        frames: Vec::new(),
         mode: Some("AF-C".into()),
         area: Some("Wide".into()),
         tracking: None,
     });
     let json = serde_json::to_string(&with).unwrap();
-    assert!(json.contains("\"focus\"") && !json.contains("tracking"), "{json}");
+    assert!(json.contains("\"focus\"") && !json.contains("tracking") && !json.contains("\"frames\""), "{json}");
     let back: Meta = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, with);
+    let focus = with.focus.as_mut().unwrap();
+    focus.frames = vec![lightcraft_meta::Rect::new(0.36, 0.33, 0.37, 0.34), lightcraft_meta::Rect::new(0.37, 0.35, 0.38, 0.36)];
+    let back: Meta = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
     assert_eq!(back, with);
 }
 

@@ -55,13 +55,21 @@ fn rect(focus: Option<FocusPoint>) -> Rect {
 fn r10_uses_in_focus_slots_and_turns_the_box_with_the_photo() {
     let one = rect(extract(&cr3("Canon EOS R10", 1, 0, [1, 0], false, 0)).focus);
     let two_file = cr3("Canon EOS R10", 1, 0, [1, 1], false, 0);
-    let two = rect(extract(&two_file).focus);
+    let points = extract(&two_file).focus.expect("two recorded frames");
+    let two = points.rect;
     assert!(two.x1 > one.x1 && two.x1 < 0.9, "the second mask word adds slot 16, while the selected slots add nothing");
     assert!(one.center().x < 0.5 && one.center().y < 0.5, "negative X is left and positive Y is up");
+    let [left, right] = points.frames.as_slice() else { panic!("only the two in-focus slots: {points:?}") };
+    assert_eq!(*left, one);
+    assert!(left.x1 < right.x0, "the frames retain the gap between them");
+    assert_eq!(left.union(right), two);
 
     let portrait = cr3("Canon EOS R10", 6, 0, [1, 1], false, 0);
-    let turned = rect(try_extract(&portrait).unwrap().focus);
+    let portrait_point = try_extract(&portrait).unwrap().focus.expect("the rotated frames");
+    let turned = portrait_point.rect;
     assert!(turned.center().x > 0.5 && turned.height() > turned.width(), "EXIF rotation turns both the centre and the frame");
+    let [top, bottom] = portrait_point.frames.as_slice() else { panic!("both frames rotate: {portrait_point:?}") };
+    assert!(top.y1 < bottom.y0 && top.width() > top.height(), "both frames turn with the upright image");
     assert_eq!(header(&portrait, portrait.len()).unwrap().focus, extract(&portrait).focus);
 }
 

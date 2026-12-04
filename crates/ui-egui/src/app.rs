@@ -847,6 +847,16 @@ impl LightcraftApp {
         crate::shortcuts::hold_alt_digits(self, &ctx);
         self.ui_pass(&ctx);
         self.draw_window(ui);
+        let focus_status = ui.make_persistent_id("focus-overlay-status");
+        let registered = ctx.accesskit_node_builder(focus_status, |node| {
+            node.set_role(egui::accesskit::Role::Status);
+            node.set_label(i18n::tr("Focus Point"));
+            node.set_value(i18n::tr(if self.ui.settings.focus_point { "On" } else { "Off" }));
+            node.set_live(egui::accesskit::Live::Polite);
+        });
+        if registered.is_some() {
+            ctx.register_accesskit_parent(focus_status, ui.unique_id());
+        }
         self.capture_ui_completion(&ctx);
     }
 }

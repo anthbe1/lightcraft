@@ -302,9 +302,8 @@ fn fill_missing_meta(id: lightcraft_catalog::PhotoId, ph: &lightcraft_catalog::P
         m.serial_number = src.serial_number.clone();
     }
     m.gps = m.gps.or(src.gps);
-    // the camera's focus point: photos imported before it was read get it here
-    if m.focus.is_none() {
-        m.focus = src.focus.clone();
+    if let Some(focus) = &src.focus {
+        crate::focus_scan::fill_missing_focus(&mut m.focus, focus);
     }
     let mut ops = Vec::new();
     if m != before {
@@ -598,6 +597,7 @@ mod tests {
     fn reload_fills_a_missing_focus_point() {
         let fp = |x: f64| lightcraft_meta::FocusPoint {
             rect: lightcraft_meta::Rect { x0: x, y0: 0.4, x1: x + 0.02, y1: 0.42 },
+            frames: Vec::new(),
             mode: Some("AF-C".into()),
             area: None,
             tracking: None,
@@ -611,6 +611,16 @@ mod tests {
         assert_eq!(meta.focus, Some(fp(0.3)));
         ph.meta.focus = Some(fp(0.1));
         assert!(fill_missing_meta(PhotoId(1), &ph, &info).is_empty(), "a known focus point is kept");
+        let source_focus = info.meta.focus.as_mut().unwrap();
+        source_focus.frames.push(source_focus.rect);
+        assert!(fill_missing_meta(PhotoId(1), &ph, &info).is_empty(), "frames from a different box do not replace the point");
+        let mut stored = fp(0.3);
+        stored.mode = None;
+        ph.meta.focus = Some(stored.clone());
+        let ops = fill_missing_meta(PhotoId(1), &ph, &info);
+        let Some(Op::SetMeta { meta, .. }) = ops.first() else { panic!("{ops:?}") };
+        stored.frames.push(stored.rect);
+        assert_eq!(meta.focus, Some(stored), "reload adds frames and preserves stored details");
     }
 
     fn lens() -> lightcraft_develop::EmbeddedLens {

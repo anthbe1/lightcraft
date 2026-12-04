@@ -17,7 +17,7 @@ pub fn file_supported(camera: &str, extension: &str) -> bool {
 }
 
 pub fn decoder_tag() -> String {
-    format!("{};canon-eos-r10-cr3-v1", craft_metadata::focus::decoder_tag())
+    format!("{};canon-eos-r10-cr3-v2", craft_metadata::focus::decoder_tag())
 }
 
 pub struct HeaderRead {
@@ -49,9 +49,11 @@ use serde::{Deserialize, Serialize};
 /// Where the camera focused, on the upright photo.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FocusPoint {
-    /// The focus frame, normalized to the photo's full, EXIF-oriented frame (y down, 0..1 on both
-    /// axes, clipped to it) — the frame face regions use, so it follows Rotate, flips and crops.
+    /// The enclosing focus box, in the photo's full, EXIF-oriented frame (y down, 0..1 on both axes).
     pub rect: Rect,
+    /// Individual in-focus frames in the same coordinates, when the decoder can supply them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<Rect>,
     /// Focus mode as the camera names it (`AF-C`, `AF-S`, `DMF`…).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
@@ -76,7 +78,16 @@ impl FocusPoint {
     pub fn sanitized(self) -> Option<FocusPoint> {
         let craft_fp =
             craft_metadata::FocusPoint { rect: crate::convert::rect_to_craft(self.rect), mode: self.mode, area: self.area, tracking: self.tracking };
-        craft_fp.sanitized().map(crate::convert::focus_from_craft)
+        let mut focus = crate::convert::focus_from_craft(craft_fp.sanitized()?);
+        focus.frames = self.frames;
+        focus.frames.retain_mut(|r| {
+            if ![r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite()) {
+                return false;
+            }
+            *r = r.intersect(&Rect::UNIT);
+            !r.is_empty()
+        });
+        Some(focus)
     }
     /// Orient a normalized sensor-frame box to the upright photo's frame.
     pub fn orient_box(r: Rect, o: Orientation) -> Rect {
