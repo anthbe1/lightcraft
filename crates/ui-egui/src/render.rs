@@ -1016,6 +1016,7 @@ impl Renderer {
         self.thumb_inputs.clear();
         self.embedded_thumbs.clear();
         self.textures.clear();
+        self.mask_outline = Vec::new();
         self.curve_histogram = None;
         self.curve_input_request = None;
         self.stages.clear();

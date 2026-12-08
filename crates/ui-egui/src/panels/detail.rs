@@ -1040,7 +1040,7 @@ fn draw_slot(app: &LightcraftApp, p: &egui::Painter, id: PhotoId, slot: Slot, r:
     let image_rect = snap_fit_rect(fit_texture_rect(r, tex.size), tex.size, p.pixels_per_point());
     let p = p.with_clip_rect(clip);
     p.image(tex.id(), image_rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-    if outline && slot == Slot::Main && what == "render" && !app.renderer.mask_outline.is_empty() {
+    if outline && slot == Slot::Main && what == "render" && app.renderer.is_current(slot, tex.key) && !app.renderer.mask_outline.is_empty() {
         masks::paint_outline(&p, image_rect, &app.renderer.mask_outline);
     }
     what
