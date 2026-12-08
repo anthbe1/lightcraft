@@ -17,7 +17,7 @@ pub fn file_supported(camera: &str, extension: &str) -> bool {
 }
 
 pub fn decoder_tag() -> String {
-    format!("{};canon-eos-r10-cr3-v2", craft_metadata::focus::decoder_tag())
+    format!("{};canon-eos-r10-r8m2-cr3-v3", craft_metadata::focus::decoder_tag())
 }
 
 pub struct HeaderRead {

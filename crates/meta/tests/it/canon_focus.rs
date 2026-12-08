@@ -96,3 +96,14 @@ fn r10_backfill_reads_a_later_metadata_box_within_the_header_budget() {
     assert!(read.bytes_read <= focus::MAX_HEADER_BYTES && read.bytes_read < file.len() as u64);
     assert!(header(&file[..32 * 1024], file.len()).is_err(), "a short read stays an I/O error");
 }
+
+#[test]
+fn r8_mark_ii_reads_the_r10_record_and_other_bodies_stay_out() {
+    let r10 = extract(&cr3("Canon EOS R10", 1, 0, [1, 0], false, 0)).focus;
+    let r8m2 = extract(&cr3("Canon EOS R8 Mark II", 1, 0, [1, 0], false, 0)).focus;
+    assert!(r8m2.is_some());
+    assert_eq!(r8m2, r10, "the R8 Mark II writes the same AFInfo2 layout");
+    assert!(focus::file_supported("Canon Canon EOS R8 Mark II", "cr3"));
+    assert!(extract(&cr3("Canon EOS R8", 1, 0, [1, 0], false, 0)).focus.is_none());
+    assert!(!focus::file_supported("Canon Canon EOS R8", "cr3"));
+}

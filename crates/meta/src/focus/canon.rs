@@ -1,4 +1,4 @@
-//! EOS R10 CR3 focus frames. See docs/focus-points.md for the tag sources and corpus evidence.
+//! EOS R10 and EOS R8 Mark II CR3 focus frames. See docs/focus-points.md for the tag sources and corpus evidence.
 
 use std::io;
 
@@ -8,7 +8,7 @@ use lightcraft_geom::Point;
 use super::{FocusPoint, MAX_HEADER_BYTES};
 use crate::{Orientation, Rect, cr3};
 
-const MODEL: &str = "Canon EOS R10";
+const MODELS: [&str; 2] = ["Canon EOS R10", "Canon EOS R8 Mark II"];
 const AF_INFO: u16 = 0x0026;
 const CAMERA_SETTINGS: u16 = 0x0001;
 const ASPECT_INFO: u16 = 0x009a;
@@ -16,7 +16,7 @@ const CR3_PREFIX: usize = 64 * 1024;
 
 pub(super) fn camera_supported(camera: &str) -> bool {
     let camera = camera.trim();
-    camera.eq_ignore_ascii_case("Canon Canon EOS R10") || camera.eq_ignore_ascii_case(MODEL)
+    MODELS.iter().any(|m| camera.eq_ignore_ascii_case(m) || camera.strip_prefix("Canon ").is_some_and(|c| c.eq_ignore_ascii_case(m)))
 }
 
 pub(crate) fn extract(bytes: &[u8]) -> Option<FocusPoint> {
@@ -56,7 +56,7 @@ fn parts(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 fn read((identity, maker): (&[u8], &[u8])) -> Option<FocusPoint> {
     let identity = Tiff::parse(identity).ok()?;
     let ifd = identity.ifds.first()?;
-    if ifd.string(tags::MAKE)?.trim() != "Canon" || ifd.string(tags::MODEL)?.trim() != MODEL {
+    if ifd.string(tags::MAKE)?.trim() != "Canon" || !MODELS.contains(&ifd.string(tags::MODEL)?.trim()) {
         return None;
     }
     let orientation = Orientation::from_exif(ifd.u16(tags::ORIENTATION).unwrap_or(1));

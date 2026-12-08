@@ -39,7 +39,7 @@ LightCraft reads the eligible photos in the background, with a
 (`photo.readFocusPoints`) starts the same job by hand. Photo ▸ Reload from Disk also fills missing focus data, but it
 re-reads and hashes whole files and runs while you wait, so it is for a few photos, not a library.
 
-- **What is opened**: photos in the library with no point yet (supported Sony ARW or JPEG, or Canon EOS R10 CR3),
+- **What is opened**: photos in the library with no point yet (supported Sony ARW or JPEG, or Canon EOS R10 or R8 Mark II CR3),
   and R10 CR3 photos with a stored enclosing box and no individual frames.
 - **What is read**: the header ranges that hold the focus data (`lightcraft_meta::focus::read_header`). For
   Sony this walks the TIFF header and
@@ -71,7 +71,7 @@ re-reads and hashes whole files and runs while you wait, so it is for a few phot
 ## Cameras
 
 The Sony body list lives in `craft_metadata::focus::SONY_MODELS`. The evidence below covers the
-**ILCE-1 (α1)** and **ILCE-7SM3 (A7S III)**. LightCraft also reads native 3:2 CR3 files from the **Canon EOS R10**.
+**ILCE-1 (α1)** and **ILCE-7SM3 (A7S III)**. LightCraft also reads native 3:2 CR3 files from the **Canon EOS R10** and **EOS R8 Mark II**.
 
 ### Sony layout and evidence
 
@@ -118,10 +118,18 @@ smallest box that contains them. Zoom centres on that combined box, which can fa
 The overlay is absent in manual focus or when the camera records a selection without an in-focus frame.
 Other Canon bodies, R10 JPEGs and in-camera aspect crops are outside the verified scope.
 
+The **EOS R8 Mark II** writes the same AFInfo2 layout and is read by the same rule. Its records store 1,053 slots
+on the 6000 × 4000 grid. With subject tracking it records one valid slot, the tracked subject's box, with in-focus
+bit 0 set; otherwise it records the in-focus grid squares like the R10. A private corpus of 1,239 R8 Mark II CR3 files
+(one day, RF 24-105 mm F4L and RF 100-400 mm) covered Whole Area AF, Flexizone Single (1-point), Spot AF, Servo and
+One-shot, and manual focus. Frames drawn on the previews of 70 of them, up to 10 for each AF-mode pattern, sat on
+the sharp subject in every checked case; the two Whole Area files with no in-focus slot are black frames.
+Orientations 1 and 8 were checked; Flexible Zone AF and sharp off-centre Spot AF were not in the sample.
+
 | Field | Layout used | Evidence |
 |---|---|---|
 | CR3 container | The shared CR3 parser reads `ftyp` with brand `crx ` and locates `CMT1` and `CMT3` inside the Canon metadata UUID in `moov`. Each CMT payload is a separate TIFF stream. | The container notes in `craft_metadata::cr3` at the pinned revision cite ISO/IEC 14496-12 and Laurent Clévy's CR3 notes. All 5,341 tested R10 headers have this box structure. |
-| `CMT1` | TIFF IFD0 supplies Make, Model and EXIF Orientation. The reader requires `Canon` and `Canon EOS R10`. Orientation turns the frame to match the upright photo. | IFD0 and ExifTool agreed across the corpus. The JPEGs confirmed placement in orientations 1, 6 and 8. |
+| `CMT1` | TIFF IFD0 supplies Make, Model and EXIF Orientation. The reader requires `Canon` and `Canon EOS R10` or `Canon EOS R8 Mark II`. Orientation turns the frame to match the upright photo. | IFD0 and ExifTool agreed across the corpus. The JPEGs confirmed placement in orientations 1, 6 and 8. |
 | `CMT3` tag `0x0026` | AFInfo2 stores a byte count, AF area mode, stored and valid slot counts, then the Canon image and AF grid dimensions. | [Canon MakerNotes and AFInfo2](https://exiftool.org/TagNames/Canon.html#AFInfo2). Each sample stores 2,736 SHORT words (5,472 bytes), 651 slots and a 6000 × 4000 grid. The valid slot count varies. |
 | AFInfo2 geometry and in-focus flags | Four arrays of the stored slot count hold widths, heights, signed X offsets and signed Y offsets. The in-focus mask follows the four arrays. The least significant bit of each word is first. Offsets start at the image centre. Positive Y goes up. | [Canon AFInfo2](https://exiftool.org/TagNames/Canon.html#AFInfo2) lists the field sequence. [Canon AFInfo](https://exiftool.org/TagNames/Canon.html#AFInfo) documents the EOS coordinate direction. Raw array words and masks agreed with ExifTool 13.55 across the corpus. The embedded JPEGs verified the direction on the R10. |
 | `CMT3` tag `0x0001` | CameraSettings word 7 gives focus mode. Modes 3 and 6 are manual. AFInfo2 area 0 also means manual. | [Canon CameraSettings](https://exiftool.org/TagNames/Canon.html#CameraSettings) and [AFInfo2](https://exiftool.org/TagNames/Canon.html#AFInfo2). All 98 manual files had area 0 and focus mode 3. |
