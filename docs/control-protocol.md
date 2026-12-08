@@ -187,7 +187,7 @@ These gestures work in Detail (including editing tools and full-screen preview),
 views, and only apply over their image areas. Panning stops at the image edges.
 
 In Detail view, View ▸ Loupe Overlay ▸ Output Frame shows the minimum crop for a pixel target.
-`view.outputFrame` accepts an optional `preset` of `off`, `portrait34`, `portrait45`, `square`, `vertical` or `wallpaper`.
+`view.outputFrame` accepts an optional `preset` of `off`, `portrait34`, `portrait45`, `square`, `landscape`, `vertical`, `wallpaper`, `laptop`, `desktop1080`, `desktop1440`, `ultrawide`, `desktop4k`, `print6x4`, `print7x5`, `printA4` or `printA3`.
 An optional `center: [x, y]` places the guide in the developed photo, with both coordinates between 0 and 1.
 A request with no parameters reads the current setting. The reply includes the target pixel dimensions and the guide rectangle,
 clamped to the photo, in normalized coordinates. The guide is null when the target is off or source dimensions are unavailable.

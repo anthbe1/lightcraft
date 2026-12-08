@@ -18,6 +18,11 @@ fn a_minimum_frame_uses_both_cropped_axes_after_rotation() {
     for preset in Preset::ALL {
         let Some((_, [tw, th])) = preset.spec() else { continue };
         let guide = measure(&frame, [tw, th], [1.0, 0.0]);
+        // A target larger than the cropped photo (a 4K screen, an A3 print) asks for enlargement.
+        if f64::from(tw) > w || f64::from(th) > h {
+            assert_eq!(guide.coverage, Coverage::TooSmall, "{preset:?}");
+            continue;
+        }
         assert_eq!(guide.coverage, Coverage::Native);
         assert!((guide.rect.width() * w - f64::from(tw)).abs() < 1e-7);
         assert!((guide.rect.height() * h - f64::from(th)).abs() < 1e-7);

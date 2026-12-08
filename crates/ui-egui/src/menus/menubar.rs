@@ -769,10 +769,16 @@ pub(crate) fn expanded(app: &LightcraftApp, name: &str) -> Option<Vec<MenuNode>>
             }
             v
         }
-        "Output Frame" => crate::output_frame::Preset::ALL
-            .into_iter()
-            .map(|preset| item("view.outputFrame", json!({"preset": preset}), preset.label(), None, true, Some(app.ui.output_frame.preset == preset)))
-            .collect(),
+        "Output Frame" => {
+            let mut v = Vec::new();
+            for preset in crate::output_frame::Preset::ALL {
+                if preset.starts_group() {
+                    v.push(MenuNode::Separator);
+                }
+                v.push(item("view.outputFrame", json!({"preset": preset}), preset.label(), None, true, Some(app.ui.output_frame.preset == preset)));
+            }
+            v
+        }
         "Loupe Overlay" => {
             // Lightroom Classic's View ▸ Loupe Overlay ▸ Layout Image: choose the graphic, show it,
             // and how opaque it is and how dark the photo is outside it

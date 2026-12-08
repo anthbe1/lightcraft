@@ -21,12 +21,44 @@ pub(crate) enum Preset {
     Portrait34,
     Portrait45,
     Square,
+    Landscape,
     Vertical,
     Wallpaper,
+    Laptop,
+    Desktop1080,
+    Desktop1440,
+    Ultrawide,
+    Desktop4k,
+    Print6x4,
+    Print7x5,
+    PrintA4,
+    PrintA3,
 }
 
 impl Preset {
-    pub(crate) const ALL: [Self; 6] = [Self::Off, Self::Portrait34, Self::Portrait45, Self::Square, Self::Vertical, Self::Wallpaper];
+    pub(crate) const ALL: [Self; 16] = [
+        Self::Off,
+        Self::Portrait34,
+        Self::Portrait45,
+        Self::Square,
+        Self::Landscape,
+        Self::Vertical,
+        Self::Wallpaper,
+        Self::Laptop,
+        Self::Desktop1080,
+        Self::Desktop1440,
+        Self::Ultrawide,
+        Self::Desktop4k,
+        Self::Print6x4,
+        Self::Print7x5,
+        Self::PrintA4,
+        Self::PrintA3,
+    ];
+
+    /// The first preset of each menu group after Off: posts, screens, prints.
+    pub(crate) fn starts_group(self) -> bool {
+        matches!(self, Self::Portrait34 | Self::Wallpaper | Self::Print6x4)
+    }
 
     fn spec(self) -> Option<(&'static str, [u32; 2])> {
         match self {
@@ -34,8 +66,20 @@ impl Preset {
             Self::Portrait34 => Some(("Portrait post (3:4)", [1080, 1440])),
             Self::Portrait45 => Some(("Portrait post (4:5)", [1080, 1350])),
             Self::Square => Some(("Square post", [1080, 1080])),
+            Self::Landscape => Some(("Landscape post (1.91:1)", [1080, 566])),
             Self::Vertical => Some(("Vertical story or video", [1080, 1920])),
             Self::Wallpaper => Some(("Phone wallpaper", [1179, 2556])),
+            // 14-inch MacBook Pro (2021) native panel
+            Self::Laptop => Some(("Laptop wallpaper", [3024, 1964])),
+            Self::Desktop1080 => Some(("Desktop 1080p", [1920, 1080])),
+            Self::Desktop1440 => Some(("Desktop 1440p", [2560, 1440])),
+            Self::Ultrawide => Some(("Ultrawide desktop", [3440, 1440])),
+            Self::Desktop4k => Some(("Desktop or TV 4K", [3840, 2160])),
+            // prints at 300 pixels per inch, landscape
+            Self::Print6x4 => Some(("Print 6 × 4 in, 300 ppi", [1800, 1200])),
+            Self::Print7x5 => Some(("Print 7 × 5 in, 300 ppi", [2100, 1500])),
+            Self::PrintA4 => Some(("Print A4, 300 ppi", [3508, 2480])),
+            Self::PrintA3 => Some(("Print A3, 300 ppi", [4961, 3508])),
         }
     }
 
