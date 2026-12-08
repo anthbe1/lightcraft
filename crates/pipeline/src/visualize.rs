@@ -84,10 +84,13 @@ pub enum MaskView {
     ImageOnWhite,
     /// The mask itself: white on black.
     WhiteOnBlack,
+    /// The half-coverage boundary, drawn by the frontend at the display scale.
+    Outline,
 }
 
 impl MaskView {
-    pub const ALL: [MaskView; 5] = [MaskView::Color, MaskView::ColorOnBw, MaskView::ImageOnBlack, MaskView::ImageOnWhite, MaskView::WhiteOnBlack];
+    pub const ALL: [MaskView; 6] =
+        [MaskView::Color, MaskView::ColorOnBw, MaskView::ImageOnBlack, MaskView::ImageOnWhite, MaskView::WhiteOnBlack, MaskView::Outline];
 
     /// Stable name (control channel, settings).
     pub fn name(self) -> &'static str {
@@ -97,6 +100,7 @@ impl MaskView {
             MaskView::ImageOnBlack => "imageOnBlack",
             MaskView::ImageOnWhite => "imageOnWhite",
             MaskView::WhiteOnBlack => "whiteOnBlack",
+            MaskView::Outline => "outline",
         }
     }
 
@@ -107,6 +111,7 @@ impl MaskView {
             MaskView::ImageOnBlack => "Image on Black",
             MaskView::ImageOnWhite => "Image on White",
             MaskView::WhiteOnBlack => "White on Black",
+            MaskView::Outline => "Outline",
         }
     }
 
@@ -227,13 +232,19 @@ impl Overlay {
         matches!(self, Overlay::SharpenDetail | Overlay::SharpenMask)
     }
 
+    /// An outline needs the whole selection to close its paths and space dashes around each one.
+    pub fn is_outline(self) -> bool {
+        matches!(self, Self::Mask { view: MaskView::Outline, .. } | Self::AllMasks { view: MaskView::Outline, .. })
+    }
+
     /// Whether the overlay works pixel by pixel on the finished image, so a window render shows
     /// the same as the whole frame would.
     pub fn per_pixel(self) -> bool {
-        matches!(
-            self,
-            Overlay::None | Overlay::Mask { .. } | Overlay::ClipShadows | Overlay::ClipHighlights | Overlay::ClipWarnings | Overlay::Grayscale
-        )
+        !self.is_outline()
+            && matches!(
+                self,
+                Overlay::None | Overlay::Mask { .. } | Overlay::ClipShadows | Overlay::ClipHighlights | Overlay::ClipWarnings | Overlay::Grayscale
+            )
     }
 
     /// The mask an [`Overlay::Mask`] shows (if it exists in `s` and has components).
@@ -307,7 +318,7 @@ const DETAIL_GAIN: f32 = 320.0;
 /// image's size: the evaluated alpha of the mask an [`Overlay::Mask`] shows (see
 /// [`Overlay::mask`]) or a sharpening view's [`sharpen_plane`]; `masks` is the set of alphas an
 /// [`Overlay::AllMasks`] shows, one per visible mask with components.
-pub fn apply(img: &mut Rgba8, o: Overlay, plan: &Plan<'_>, plane: Option<&Plane>, masks: Option<&[Plane]>) {
+pub fn apply(img: &mut Rgba8, o: Overlay, plan: &Plan<'_>, plane: Option<&Plane>, masks: Option<&[Plane]>) -> crate::MaskOutline {
     match o {
         // drawn by the renderer from the HDR rendition ([`hdr_range`])
         Overlay::None | Overlay::HdrRange => {}
@@ -319,7 +330,7 @@ pub fn apply(img: &mut Rgba8, o: Overlay, plan: &Plan<'_>, plane: Option<&Plane>
         Overlay::Spots(t) => spots(img, t, plan.px_per_long),
         Overlay::Mask { view, color, opacity, .. } => {
             if let Some(a) = plane.filter(|a| (a.width, a.height) == (img.width, img.height)) {
-                mask_view(img, a, view, color, opacity);
+                return mask_view(img, a, view, color, opacity);
             }
         }
         Overlay::ClipShadows => clipping(img, false),
@@ -351,10 +362,11 @@ pub fn apply(img: &mut Rgba8, o: Overlay, plan: &Plan<'_>, plane: Option<&Plane>
                 }
             }
             if let Some(u) = &union {
-                mask_view(img, u, view, color, opacity);
+                return mask_view(img, u, view, color, opacity);
             }
         }
     }
+    Vec::new()
 }
 
 /// [`Overlay::ClipHighlights`] (`high`) or [`Overlay::ClipShadows`]: each channel shows only
@@ -406,25 +418,33 @@ fn grayscale(img: &mut Rgba8) {
     });
 }
 
-/// Draw mask alpha `a` over `img` as `view`.
-pub fn mask_view(img: &mut Rgba8, a: &Plane, view: MaskView, color: [u8; 3], opacity: u8) {
+/// Draw mask alpha over the photo, or return its boundary for display-time animation.
+pub fn mask_view(img: &mut Rgba8, alpha: &Plane, view: MaskView, color: [u8; 3], opacity: u8) -> crate::MaskOutline {
     let op = opacity.min(100) as f32 / 100.0;
     let col = color.map(|c| c as f32);
+    let tint = |p: [f32; 3], a: f32| std::array::from_fn(|c| p[c] + (col[c] - p[c]) * a * op);
+    match view {
+        MaskView::Color => paint_mask(img, alpha, tint),
+        MaskView::ColorOnBw => paint_mask(img, alpha, |p, a| {
+            let grey = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+            tint([grey; 3], a)
+        }),
+        MaskView::ImageOnBlack => paint_mask(img, alpha, |p, a| p.map(|v| v * a)),
+        MaskView::ImageOnWhite => paint_mask(img, alpha, |p, a| p.map(|v| v * a + 255.0 * (1.0 - a))),
+        MaskView::WhiteOnBlack => paint_mask(img, alpha, |_, a| [255.0 * a; 3]),
+        MaskView::Outline => return crate::mask_outline::trace(alpha),
+    }
+    Vec::new()
+}
+
+fn paint_mask(img: &mut Rgba8, alpha: &Plane, mix: impl Fn([f32; 3], f32) -> [f32; 3] + Sync + Send) {
     let w = img.width;
     for_rows(&mut img.data, w, |y, row| {
         for (x, px) in row.iter_mut().enumerate() {
-            let a = a.data[y * w + x].clamp(0.0, 1.0);
-            let p = [px[0] as f32, px[1] as f32, px[2] as f32];
-            let grey = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-            let out: [f32; 3] = match view {
-                MaskView::Color => std::array::from_fn(|c| p[c] + (col[c] - p[c]) * a * op),
-                MaskView::ColorOnBw => std::array::from_fn(|c| grey + (col[c] - grey) * a * op),
-                MaskView::ImageOnBlack => p.map(|v| v * a),
-                MaskView::ImageOnWhite => p.map(|v| v * a + 255.0 * (1.0 - a)),
-                MaskView::WhiteOnBlack => [255.0 * a; 3],
-            };
-            let o = out.map(|v| v.round().clamp(0.0, 255.0) as u8);
-            *px = [o[0], o[1], o[2], 255];
+            let a = alpha.data[y * w + x].clamp(0.0, 1.0);
+            let out = mix([px[0] as f32, px[1] as f32, px[2] as f32], a);
+            let [r, g, b] = out.map(|v| v.round().clamp(0.0, 255.0) as u8);
+            *px = [r, g, b, 255];
         }
     });
 }
@@ -596,7 +616,8 @@ mod tests {
         let (k, v) = o.to_parts();
         assert_eq!(Overlay::from_parts(k, v), o);
         assert_ne!(o.key(), Overlay::Mask { id: 513, view: MaskView::Color, color: [12, 200, 255], opacity: 65 }.key());
-        assert_eq!(MaskView::WhiteOnBlack.next(), MaskView::Color);
+        assert_eq!(MaskView::WhiteOnBlack.next(), MaskView::Outline);
+        assert_eq!(MaskView::Outline.next(), MaskView::Color);
         assert_eq!(MaskView::parse("colorOnBw"), Some(MaskView::ColorOnBw));
     }
 

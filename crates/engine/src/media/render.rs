@@ -344,7 +344,7 @@ impl RenderJob {
                 photo: self.photo,
                 level: self.level,
                 key: self.key,
-                rendered: Ok(Rendered { image, histogram, deep: None }),
+                rendered: Ok(Rendered { image, histogram, deep: None, mask_outline: Vec::new() }),
                 gpu_fallback: None,
                 loaded: None,
                 quick: Some(QuickSource::Cached),
@@ -364,7 +364,7 @@ impl RenderJob {
                 photo: self.photo,
                 level: self.level,
                 key: self.key,
-                rendered: Ok(Rendered { image, histogram, deep: None }),
+                rendered: Ok(Rendered { image, histogram, deep: None, mask_outline: Vec::new() }),
                 gpu_fallback: None,
                 loaded: None,
                 quick: None,
@@ -380,7 +380,10 @@ impl RenderJob {
                 && let Some(image) = only.kept_larger(cache, self.request.max_w.max(self.request.max_h))
             {
                 let histogram = Histogram::of_srgb8(&image);
-                return RenderResult { rendered: Ok(Rendered { image, histogram, deep: None }), ..self.failed(String::new()) };
+                return RenderResult {
+                    rendered: Ok(Rendered { image, histogram, deep: None, mask_outline: Vec::new() }),
+                    ..self.failed(String::new())
+                };
             }
             return self.failed(ONLINE_ONLY.to_string());
         }
@@ -397,7 +400,7 @@ impl RenderJob {
                 photo: self.photo,
                 level: self.level,
                 key: self.key,
-                rendered: Ok(Rendered { image, histogram, deep: None }),
+                rendered: Ok(Rendered { image, histogram, deep: None, mask_outline: Vec::new() }),
                 gpu_fallback: None,
                 loaded: None,
                 quick: None,
@@ -488,6 +491,7 @@ impl RenderJob {
                                 image: lightcraft_raster::Rgba8 { width: 0, height: 0, data: Vec::new() },
                                 histogram,
                                 deep: None,
+                                mask_outline: Vec::new(),
                             }),
                             gpu_fallback: None,
                             loaded: (!was_loaded).then_some(source),

@@ -265,7 +265,7 @@ fn overlay_parent_keyboard_mode_preview_cancel_and_commit_use_real_select() {
     f.key(Key::End);
     f.key(Key::Enter);
     let mut expected = before;
-    expected["mode"] = json!("whiteOnBlack");
+    expected["mode"] = json!("outline");
     expected["on"] = json!(true);
     assert_eq!(f.prefs(), expected);
     f.tab_to(MODE);
@@ -381,7 +381,7 @@ fn overlay_parent_noncolored_and_hidden_overlay_refuse_opacity_but_keep_view_pre
     let mut f = Fixture::new();
     let domain = f.domain();
     let neighbors = f.neighbors();
-    for view in [MaskView::ImageOnBlack, MaskView::ImageOnWhite, MaskView::WhiteOnBlack] {
+    for view in [MaskView::ImageOnBlack, MaskView::ImageOnWhite, MaskView::WhiteOnBlack, MaskView::Outline] {
         f.choose(view);
         let before = f.prefs();
         assert!(!f.rects.keys().any(|s| s.starts_with("maskOverlayColor:")));

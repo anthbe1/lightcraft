@@ -358,6 +358,21 @@ pub(super) fn color_range_pick(app: &mut LightcraftApp, ui: &egui::Ui, resp: &eg
     }
 }
 
+/// Draw in screen points so dash length and stroke width stay readable at every zoom.
+pub(super) fn paint_outline(p: &egui::Painter, image: Rect, paths: &lightcraft_pipeline::MaskOutline) {
+    let env = craft::ui::runtime::env::Env::of_root(p.ctx());
+    let phase = if crate::motion::reduced(p.ctx()) {
+        0.0
+    } else {
+        p.ctx().request_repaint_after(std::time::Duration::from_millis(80));
+        p.ctx().input(|i| (i.time * 12.0) as f32)
+    };
+    for path in paths {
+        let points: Vec<_> = path.iter().map(|&[x, y]| image.min + image.size() * vec2(x, y)).collect();
+        p.extend(craft::ui::primitives::marching_ants(&env.tokens, &points, false, phase, p.clip_rect(), p.pixels_per_point()));
+    }
+}
+
 /// The Masking tool on the photo: outlines and handles of the selected mask, a pin per mask
 /// component (click selects its mask, drag moves the component), and brush painting. The mask
 /// itself shows as a rendered overlay ([`view_overlay`]).
@@ -728,13 +743,16 @@ fn brush_tool(
     // so dodging and burning is judged on the photo (issue #2549). The tinted stroke has the committed stroke's dab
     // spacing, feather and flow (issue #517); the render shows it once it's committed.
     use lightcraft_pipeline::MaskView;
-    let colored = matches!(MaskView::parse(&app.ui.mask_overlay_mode).unwrap_or_default(), MaskView::Color | MaskView::ColorOnBw);
+    let view = MaskView::parse(&app.ui.mask_overlay_mode).unwrap_or_default();
+    let colored = matches!(view, MaskView::Color | MaskView::ColorOnBw);
     // the all-masks overlay ([`view_overlay`]) shows only visible masks, and gives way to the
     // selected mask's when none has anything in it (a stroke goes into the selected mask, or a new one)
     let mask = active.and_then(|id| d.masks.iter().find(|m| m.id == id));
     let visible = mask.is_none_or(|m| m.visible);
     let all = app.ui.mask_overlay_all && (visible || d.masks.iter().any(|m| m.visible && !m.components.is_empty()));
-    let red = if all { visible } else { mask.is_none_or(|m| overlay_shown(app, m)) } && !(colored && app.ui.mask_overlay_opacity <= 0.0);
+    let red = view != MaskView::Outline
+        && if all { visible } else { mask.is_none_or(|m| overlay_shown(app, m)) }
+        && !(colored && app.ui.mask_overlay_opacity <= 0.0);
     if !red {
         live_stroke(app, ui);
     }

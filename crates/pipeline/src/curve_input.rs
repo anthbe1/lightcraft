@@ -117,7 +117,7 @@ pub(crate) fn finish(
     let (samples, data): (Vec<[f32; 3]>, Vec<[u8; 4]>) = samples.into_iter().unzip();
     let histogram = of_encoded(&samples, fp.out_luma);
     let image = Rgba8 { width: w, height: h, data };
-    Rendered { image, histogram, deep: None }
+    Rendered { image, histogram, deep: None, mask_outline: Vec::new() }
 }
 
 fn of_encoded(samples: &[[f32; 3]], weights: [f32; 3]) -> Histogram {

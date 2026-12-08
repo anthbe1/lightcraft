@@ -260,6 +260,8 @@ fn quick_edge(job: &QuickJob) -> usize {
 }
 
 pub struct Renderer {
+    /// Normalized paths for the current main texture.
+    pub(crate) mask_outline: lightcraft_pipeline::MaskOutline,
     #[cfg(test)]
     pub(crate) thumb_jobs_built: usize,
     #[cfg(test)]
@@ -437,6 +439,7 @@ impl Renderer {
             curve_histogram: None,
             curve_input_request: None,
             last_main_ms: 0.0,
+            mask_outline: Vec::new(),
             completed: 0,
             discarded: 0,
             thumbs_made: 0,
@@ -1441,6 +1444,7 @@ impl Renderer {
         }
         if slot == Slot::Main {
             self.last_main_ms = ms;
+            self.mask_outline.clear();
         }
         true
     }
@@ -1568,8 +1572,12 @@ impl Renderer {
                 Slot::Thumb(id) | Slot::ThumbQuick(id) => self.thumbs_counted.insert((library_key(session), id)),
                 _ => false,
             };
-            if let Slot::Thumb(id) = slot {
-                self.textures.remove(&Slot::ThumbQuick(id));
+            match slot {
+                Slot::Thumb(id) => {
+                    self.textures.remove(&Slot::ThumbQuick(id));
+                }
+                Slot::Main => self.mask_outline = rendered.mask_outline,
+                _ => {}
             }
             let img = &rendered.image;
             let color = color.unwrap_or_else(|| Arc::new(color_image(img)));
@@ -2116,7 +2124,10 @@ mod color_image_tests {
             slide_photo: None,
         };
         let histogram = Histogram::of_srgb8(&image);
-        let ok = Renderer::run_for(|| result(Ok(lightcraft_pipeline::Rendered { image: image.clone(), histogram, deep: None })), &None);
+        let ok = Renderer::run_for(
+            || result(Ok(lightcraft_pipeline::Rendered { image: image.clone(), histogram, deep: None, mask_outline: Vec::new() })),
+            &None,
+        );
         assert_eq!(ok.color.map(|c| c.pixels.clone()), Some(color_image(&image).pixels));
         let failed = Renderer::run_for(|| result(Err("unreadable".into())), &None);
         assert!(failed.color.is_none());

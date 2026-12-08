@@ -42,6 +42,8 @@ pub mod light_v3_params;
 pub mod local;
 pub mod local_tone;
 pub mod lut;
+mod mask_outline;
+pub use mask_outline::MaskOutline;
 pub mod mask_space;
 pub mod masks;
 pub mod nrc_joint;
@@ -289,6 +291,8 @@ pub struct Rendered {
     pub histogram: Histogram,
     /// The high-bit-depth result when [`RenderRequest::depth`] asks for one.
     pub deep: Option<DeepImage>,
+    /// Mask boundaries in image coordinates for the animated Outline preview.
+    pub mask_outline: MaskOutline,
 }
 
 /// Everything the per-pixel stage needs, precomputed at output resolution.
@@ -874,7 +878,7 @@ fn render_impl(
         let image = deep.to_rgba8();
         let histogram = Histogram::of_srgb8(&image);
         lap("finish (deep)", &mut t);
-        return Rendered { image, histogram, deep: Some(deep) };
+        return Rendered { image, histogram, deep: Some(deep), mask_outline: Vec::new() };
     }
     let image = finish::finish(&prep, s, frame, info, req);
     lap("finish", &mut t);
@@ -890,7 +894,7 @@ fn render_impl(
     let mut image = image;
     let mask = overlay_alpha(req.overlay, &plan, &prep);
     let masks = overlay_alphas_all(req.overlay, &plan, &prep);
-    visualize::apply(&mut image, req.overlay, &plan, mask.as_ref(), masks.as_deref());
+    let mask_outline = visualize::apply(&mut image, req.overlay, &plan, mask.as_ref(), masks.as_deref());
     let mut image = if plan.keep.is_some() { cut(&image) } else { image };
     if req.overlay == Overlay::HdrRange && edit.hdr.enabled {
         // the HDR rendition of the same request says how far above SDR white each pixel goes
@@ -900,7 +904,7 @@ fn render_impl(
         }
         lap("visualize hdr", &mut t);
     }
-    Rendered { image, histogram, deep: None }
+    Rendered { image, histogram, deep: None, mask_outline }
 }
 
 /// The colour a colour-range mask would sample at normalized image point `p` (OkLab of the

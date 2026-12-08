@@ -2969,3 +2969,36 @@ fn a_masks_lens_blur_block_picks_the_side_and_switches_off() {
     assert!(!h.app.ui.section_folded("maskLensBlur"));
     h.settle(SETTLE);
 }
+
+#[test]
+fn outline_moves_only_at_the_edge_and_stops_with_reduce_motion() {
+    let mut h = detail("panel.masking");
+    exec(&mut h, "mask.brushStroke", json!({"points":[[0.5,0.5]], "size":0.09,"feather":10,"flow":100}));
+    exec(&mut h, "view.maskPins", json!({"show":false}));
+    exec(&mut h, "view.maskOverlayMode", json!({"mode":"outline"}));
+    assert!(h.settle(SETTLE));
+    let image = h.app.image_rect.unwrap();
+    let centre = egui::Rect::from_center_size(image.center(), egui::vec2(8.0, 8.0));
+    let selection = egui::Rect::from_center_size(image.center(), image.size() * 0.6);
+    let pair = |h: &mut Headless| {
+        h.step();
+        let first = h.paint();
+        h.time += 0.2;
+        h.step();
+        (first, h.paint())
+    };
+    let key = h.app.renderer.wanted(crate::render::Slot::Main);
+    let (a, b) = pair(&mut h);
+    assert!(a.region(&selection, None) != b.region(&selection, None), "the dashes advance on the photo");
+    assert!(a.region(&centre, None) == b.region(&centre, None), "the interior stays clear");
+    assert_eq!(key, h.app.renderer.wanted(crate::render::Slot::Main), "animation reuses the photo render");
+
+    exec(&mut h, "view.reduceMotion", json!({"on":true}));
+    let (a, b) = pair(&mut h);
+    assert!(a.region(&selection, None) == b.region(&selection, None), "Reduce Motion holds the dashes still");
+    exec(&mut h, "view.maskOverlay", json!({"show":false}));
+    assert!(h.settle(SETTLE));
+    let hidden = h.paint();
+    assert!(a.region(&selection, None) != hidden.region(&selection, None), "a stationary outline remains visible");
+    assert!(a.region(&centre, None) == hidden.region(&centre, None), "Outline preserves the underlying photo");
+}

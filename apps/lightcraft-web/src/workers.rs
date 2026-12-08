@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use js_sys::{Array, Object, Reflect, Uint8Array, Uint32Array};
+use js_sys::{Array, Float32Array, Object, Reflect, Uint8Array, Uint32Array};
 use lightcraft_engine::catalog::PhotoId;
 use lightcraft_engine::media::{RenderJob, RenderResult, SourceLevel};
 use lightcraft_engine::pipeline::Rendered;
@@ -110,7 +110,7 @@ async fn handle(scope: &web_sys::DedicatedWorkerGlobalScope, backend: Option<Bac
             match cached {
                 Some(image) => {
                     let histogram = Histogram::of_srgb8(&image);
-                    return Ok((Rendered { image, histogram, deep: None }, 0));
+                    return Ok((Rendered { image, histogram, deep: None, mask_outline: Vec::new() }, 0));
                 }
                 None => cache_miss = true,
             }
@@ -148,6 +148,15 @@ async fn handle(scope: &web_sys::DedicatedWorkerGlobalScope, backend: Option<Bac
             set(&out, "hist", &hist);
             set(&out, "stored", &stored.into());
             transfer = Array::of2(&rgba.buffer(), &hist.buffer());
+            if !r.mask_outline.is_empty() {
+                let paths = Array::new();
+                for path in &r.mask_outline {
+                    let points = Float32Array::from(path.as_flattened());
+                    paths.push(&points);
+                    transfer.push(&points.buffer());
+                }
+                set(&out, "outline", &paths);
+            }
         }
         Err(e) => {
             set(&out, "ok", &false.into());
@@ -357,7 +366,15 @@ impl Workers {
             let rgba = Uint8Array::new(&get(&data, "rgba")).to_vec();
             let hist = Uint32Array::new(&get(&data, "hist")).to_vec();
             match (Rgba8::from_bytes(wd, ht, &rgba), Histogram::from_words(&hist)) {
-                (Some(image), Some(histogram)) => Ok(Rendered { image, histogram, deep: None }),
+                (Some(image), Some(histogram)) => {
+                    let mask_outline = get(&data, "outline")
+                        .dyn_into::<Array>()
+                        .into_iter()
+                        .flatten()
+                        .map(|path| Float32Array::new(&path).to_vec().chunks_exact(2).map(|p| [p[0], p[1]]).collect())
+                        .collect();
+                    Ok(Rendered { image, histogram, deep: None, mask_outline })
+                }
                 _ => Err("render worker: bad image".to_string()),
             }
         } else {
@@ -477,7 +494,7 @@ impl RenderOffload for Workers {
                 photo: job.photo,
                 level: job.level,
                 key: job.key,
-                rendered: Ok(Rendered { image, histogram, deep: None }),
+                rendered: Ok(Rendered { image, histogram, deep: None, mask_outline: Vec::new() }),
                 gpu_fallback: None,
                 loaded: None,
                 quick: None,

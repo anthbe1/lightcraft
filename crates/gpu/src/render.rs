@@ -992,12 +992,12 @@ pub fn render(
             lightcraft_pipeline::visualize::sharpen_plane(req.overlay, &plan.settings, &l, blur.as_ref(), plan.px_per_long, plan.native_long as f64)
         })?
     });
-    lightcraft_pipeline::visualize::apply(&mut image, req.overlay, &plan, overlay_mask.as_ref(), all_overlay_alphas.as_deref());
+    let mask_outline = lightcraft_pipeline::visualize::apply(&mut image, req.overlay, &plan, overlay_mask.as_ref(), all_overlay_alphas.as_deref());
     // spots grew the window the render worked on: cut it back to the request
     if let Some(k) = plan.keep {
         image = image.crop(k.x, k.y, k.w, k.h);
     }
-    Some(Output::Image(Rendered { image, histogram, deep: None }))
+    Some(Output::Image(Rendered { image, histogram, deep: None, mask_outline }))
 }
 
 /// The finished float output `out` (three words per pixel) read back as the CPU's float render
@@ -1027,7 +1027,7 @@ fn read_deep(cx: &mut Cx<'_>, out: &Buf, plan: &Plan<'_>, req: &RenderRequest) -
         fail(FailKind::Blank, "the GPU result is entirely black; rendering it on the CPU to be sure".into());
         return None;
     }
-    Some(Rendered { image, histogram, deep: Some(deep) })
+    Some(Rendered { image, histogram, deep: Some(deep), mask_outline: Vec::new() })
 }
 
 /// The finished output `out` (`w × h` packed RGBA8) as a texture on the device, with its
