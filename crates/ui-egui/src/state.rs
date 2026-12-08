@@ -7,6 +7,7 @@ mod map;
 mod settings;
 mod view;
 
+pub use crate::output_frame::OutputFrame;
 pub use dialog::{Dialog, NameEdit, SyncCounts, default_preset_groups};
 pub use map::MapUi;
 pub use settings::{
@@ -389,6 +390,8 @@ pub struct UiState {
     pub brief_info: BriefInfo,
     /// The loupe's layout image overlay (View ▸ Loupe Overlay).
     pub layout_image: LayoutImage,
+    /// A movable pixel-size guide in the loupe. It belongs to the view, outside the photo history.
+    pub output_frame: OutputFrame,
     /// Navigator mini map in the loupe while zoomed in.
     pub navigator: bool,
     /// App preferences (Settings dialog).
@@ -694,6 +697,7 @@ impl Default for UiState {
             info_overlay: InfoOverlay::Off,
             brief_info: BriefInfo::default(),
             layout_image: LayoutImage::default(),
+            output_frame: OutputFrame::default(),
             navigator: true,
             settings: AppSettings::default(),
             window_fullscreen: None,

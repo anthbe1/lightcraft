@@ -60,15 +60,20 @@ pub fn handle(ui: &mut Ui, key: &str, name: &str, value: String, at: Pos2) -> Ha
         node.set_value(value);
     });
     crate::widgets::register(ui, format!("canvasHandle:{key}"), rect);
-    let mut out = HandleKeys::default();
     if !resp.has_focus() {
-        return out;
+        return HandleKeys::default();
     }
-    mark_focused(ui.ctx(), id);
     // a ring shows where the focus is
     ui.painter().circle_stroke(at, 9.0, egui::Stroke::new(2.0, ui.visuals().selection.stroke.color));
     ui.painter().circle_stroke(at, 11.0, egui::Stroke::new(1.0, egui::Color32::BLACK));
-    ui.input_mut(|i| {
+    focused_keys(&resp)
+}
+
+/// Arrow movement and activation shared by a focused handle and the movable output frame.
+pub(crate) fn focused_keys(resp: &egui::Response) -> HandleKeys {
+    mark_focused(&resp.ctx, resp.id);
+    let mut out = HandleKeys::default();
+    resp.ctx.input_mut(|i| {
         let shift = i.modifiers.shift;
         let m = if shift { egui::Modifiers::SHIFT } else { egui::Modifiers::NONE };
         let step = if shift { BIG_STEP } else { STEP };

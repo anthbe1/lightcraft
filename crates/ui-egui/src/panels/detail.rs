@@ -373,6 +373,18 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
         let tv = ToolView { right, map: &map, frame: &frame, d: &d, id, split, native, aspect };
         tool_interaction(app, ui, &resp, &tv, &Views { img_rect, target_rect, before_img, before_target, areas: &areas, main_area, canvas });
     }
+    if app.ui.output_frame.enabled() && single && !crate::space_hand::tool_owns_pointer(app) {
+        // Use the geometry of the actual main texture. A newer preview can be ready behind
+        // the old main render for one frame after a crop or rotation.
+        let texture = app.renderer.textures.get(&Slot::Main).filter(|tex| {
+            tex.photo == id
+                && tex.look == Some((crate::render::geometry_look(&d), true))
+                && crate::region::same_aspect(tex.size[0] as f32 / tex.size[1].max(1) as f32, aspect)
+        });
+        let known = texture.is_some() && (!camera_full_drawn || drawn.shown) && photo.preview_only.is_none() && photo.width > 0 && photo.height > 0;
+        let image = texture.filter(|_| !drawn.shown).map_or(img_rect, |tex| snap_fit_rect(fit_texture_rect(img_rect, tex.size), tex.size, ppp));
+        crate::output_frame::show(app, ui, &frame, image, canvas, known);
+    }
     // Space held over a tool: the view's hand takes the pointer from it (#1895)
     crate::space_hand::interact(app, ui, canvas, (main_area, img_rect), split.then(|| (areas[0], before_img)));
     // drawn and hit-tested above the loupe and its tools: clicks on it pan

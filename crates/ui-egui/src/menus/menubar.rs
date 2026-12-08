@@ -349,7 +349,11 @@ const LAYOUT: &[(&str, &[&str])] = &[
 /// items [`expanded`] builds. A submenu without a row here lists those first, then its entries.
 const SUBMENUS: &[(&str, &str, &[&str])] = &[
     ("View", "Sort", &["*", "---", "library.refresh", "library.holdView"]),
-    ("View", "Loupe Overlay", &["view.infoOverlay", "view.viewOptions", "view.focusPoint", "view.zoomToFocus", "view.faceBoxes", "---", "*"]),
+    (
+        "View",
+        "Loupe Overlay",
+        &["view.infoOverlay", "view.viewOptions", "view.focusPoint", "@Output Frame", "view.zoomToFocus", "view.faceBoxes", "---", "*"],
+    ),
     (
         "View",
         "Before/After",
@@ -413,6 +417,7 @@ const HIDDEN: &[&str] = &[
     // File ▸ Previews ▸ Discard Preview Cache
     "library.clearPreviews",
     // View ▸ Loupe Overlay
+    "view.outputFrame",
     "view.chooseLayoutImage",
     "view.layoutImage",
     // View ▸ Mask Overlay (each mode and colour, then the cycle item)
@@ -764,6 +769,10 @@ pub(crate) fn expanded(app: &LightcraftApp, name: &str) -> Option<Vec<MenuNode>>
             }
             v
         }
+        "Output Frame" => crate::output_frame::Preset::ALL
+            .into_iter()
+            .map(|preset| item("view.outputFrame", json!({"preset": preset}), preset.label(), None, true, Some(app.ui.output_frame.preset == preset)))
+            .collect(),
         "Loupe Overlay" => {
             // Lightroom Classic's View ▸ Loupe Overlay ▸ Layout Image: choose the graphic, show it,
             // and how opaque it is and how dark the photo is outside it

@@ -186,6 +186,16 @@ scrolling pans in both axes and respects the operating system's scrolling direct
 These gestures work in Detail (including editing tools and full-screen preview), Compare and Reference
 views, and only apply over their image areas. Panning stops at the image edges.
 
+In Detail view, View ▸ Loupe Overlay ▸ Output Frame shows the minimum crop for a pixel target.
+`view.outputFrame` accepts an optional `preset` of `off`, `portrait34`, `portrait45`, `square`, `vertical` or `wallpaper`.
+An optional `center: [x, y]` places the guide in the developed photo, with both coordinates between 0 and 1.
+A request with no parameters reads the current setting. The reply includes the target pixel dimensions and the guide rectangle,
+clamped to the photo, in normalized coordinates. The guide is null when the target is off or source dimensions are unavailable.
+Coverage is `native` for an exact fit at source resolution and `estimated` when lens or perspective corrections require sampling.
+The guide reports `tooSmall`, `outsideSource` or `uncertain` when it cannot cover the target at the chosen location.
+The frame is a view preference. Drag it, click within it to move its centre, or focus it and use the arrow keys.
+Shift moves it farther. Enter centres it. The Crop tool and Before/After views have their own canvas controls.
+
 The camera's focus point ([focus-points.md](focus-points.md)) is `meta.focus` in `photo.inspect`: `{rect: {x0, y0,
 x1, y1}, mode?, area?, tracking?}`, normalized to the upright photo (absent when the file records none).
 `view.focusPoint {on?}` shows it over the photo (no params toggles; replies `{on}`), and `view.zoomToFocus {on?}`
