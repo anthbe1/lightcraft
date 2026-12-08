@@ -373,18 +373,7 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
         let tv = ToolView { right, map: &map, frame: &frame, d: &d, id, split, native, aspect };
         tool_interaction(app, ui, &resp, &tv, &Views { img_rect, target_rect, before_img, before_target, areas: &areas, main_area, canvas });
     }
-    if app.ui.output_frame.enabled() && single && !crate::space_hand::tool_owns_pointer(app) {
-        // Use the geometry of the actual main texture. A newer preview can be ready behind
-        // the old main render for one frame after a crop or rotation.
-        let texture = app.renderer.textures.get(&Slot::Main).filter(|tex| {
-            tex.photo == id
-                && tex.look == Some((crate::render::geometry_look(&d), true))
-                && crate::region::same_aspect(tex.size[0] as f32 / tex.size[1].max(1) as f32, aspect)
-        });
-        let known = texture.is_some() && (!camera_full_drawn || drawn.shown) && photo.preview_only.is_none() && photo.width > 0 && photo.height > 0;
-        let image = texture.filter(|_| !drawn.shown).map_or(img_rect, |tex| snap_fit_rect(fit_texture_rect(img_rect, tex.size), tex.size, ppp));
-        crate::output_frame::show(app, ui, &frame, image, canvas, known);
-    }
+    output_frame_overlay(app, ui, &frame, &over, single, drawn, camera_full_drawn);
     // Space held over a tool: the view's hand takes the pointer from it (#1895)
     crate::space_hand::interact(app, ui, canvas, (main_area, img_rect), split.then(|| (areas[0], before_img)));
     // drawn and hit-tested above the loupe and its tools: clicks on it pan
@@ -407,6 +396,32 @@ pub fn show(app: &mut LightcraftApp, ui: &mut egui::Ui) {
         photo.preview_only.as_deref().inspect(|why| preview_only_pill(ui, canvas, why));
     }
     loupe_context_menu(app, ui, &resp, id);
+}
+
+fn output_frame_overlay(
+    app: &mut LightcraftApp,
+    ui: &mut egui::Ui,
+    frame: &Frame,
+    over: &OverPhoto,
+    single: bool,
+    drawn: WindowsDrawn,
+    camera_full: bool,
+) {
+    if !app.ui.output_frame.enabled() || !single || crate::space_hand::tool_owns_pointer(app) {
+        return;
+    }
+    // A newer preview can be ready behind the old main render after a crop or rotation.
+    let photo = over.photo;
+    let texture = app.renderer.textures.get(&Slot::Main).filter(|tex| {
+        tex.photo == photo.id
+            && tex.look == Some((crate::render::geometry_look(over.d), true))
+            && crate::region::same_aspect(tex.size[0] as f32 / tex.size[1].max(1) as f32, frame.aspect() as f32)
+    });
+    let known = texture.is_some() && (!camera_full || drawn.shown) && photo.preview_only.is_none() && photo.width > 0 && photo.height > 0;
+    let image = texture
+        .filter(|_| !drawn.shown)
+        .map_or(over.img_rect, |tex| snap_fit_rect(fit_texture_rect(over.img_rect, tex.size), tex.size, ui.ctx().pixels_per_point()));
+    crate::output_frame::show(app, ui, frame, image, over.canvas, known);
 }
 
 /// Names the loupe for screen readers as the grid names the same photo (file, rating, flag, label), not
